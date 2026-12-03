@@ -15,6 +15,7 @@
 // //   PromptModal, inputCls, btnPrimary, btnGhost, th, td,
 // // } from "@/components/fintech/ui";
 // // import { StageModal } from "@/components/fintech/stage-modal";
+// import { BanxxPersonalLoan } from "@/components/fintech/banxx-personal-loan";
 // // import { cn } from "@/lib/utils";
 
 // // export const Route = defineRoute("/_authenticated/fintech/applications")({
@@ -259,7 +260,12 @@
 // // }
 
 // // // ═══════════════════════════ 360 PANEL ═══════════════════════════
-// // type PTab = "overview" | "documents" | "timeline" | "commission" | "credit";
+// // type PTab = "overview" | "documents" | "timeline" | "commission" | "credit" | "banxx";
+
+// function isBanxxPersonalLoanType(value?: string | null) {
+//   const normalized = String(value ?? "").toLowerCase().replace(/[ _-]+/g, " ").trim();
+//   return normalized === "personal" || normalized === "personal loan" || normalized.includes("personal loan");
+// }
 
 // // function Loan360Panel({
 // //   loanId, lenderName, reloadKey, onClose, onChanged, onDeleted, onMove, onEdit,
@@ -837,6 +843,7 @@
 //   PromptModal, inputCls, btnPrimary, btnGhost, th, td,
 // } from "@/components/fintech/ui";
 // import { StageModal } from "@/components/fintech/stage-modal";
+// import { BanxxPersonalLoan } from "@/components/fintech/banxx-personal-loan";
 // import { cn } from "@/lib/utils";
 
 // export const Route = defineRoute("/_authenticated/fintech/applications")({
@@ -1080,7 +1087,12 @@
 // }
 
 // // ═══════════════════════════ 360 PANEL ═══════════════════════════
-// type PTab = "overview" | "documents" | "timeline" | "commission" | "credit";
+// type PTab = "overview" | "documents" | "timeline" | "commission" | "credit" | "banxx";
+
+// function isBanxxPersonalLoanType(value?: string | null) {
+//   const normalized = String(value ?? "").toLowerCase().replace(/[ _-]+/g, " ").trim();
+//   return normalized === "personal" || normalized === "personal loan" || normalized.includes("personal loan");
+// }
 
 // function Loan360Panel({
 //   loanId, lenderName, reloadKey, onClose, onChanged, onDeleted, onMove, onEdit,
@@ -1647,6 +1659,7 @@
 //   PromptModal, inputCls, btnPrimary, btnGhost, th, td,
 // } from "@/components/fintech/ui";
 // import { StageModal } from "@/components/fintech/stage-modal";
+// import { BanxxPersonalLoan } from "@/components/fintech/banxx-personal-loan";
 // import { cn } from "@/lib/utils";
 
 // export const Route = defineRoute("/_authenticated/fintech/applications")({
@@ -1924,7 +1937,12 @@
 // }
 
 // // ═══════════════════════════ 360 PANEL ═══════════════════════════
-// type PTab = "overview" | "documents" | "timeline" | "commission" | "credit";
+// type PTab = "overview" | "documents" | "timeline" | "commission" | "credit" | "banxx";
+
+// function isBanxxPersonalLoanType(value?: string | null) {
+//   const normalized = String(value ?? "").toLowerCase().replace(/[ _-]+/g, " ").trim();
+//   return normalized === "personal" || normalized === "personal loan" || normalized.includes("personal loan");
+// }
 
 // function Loan360Panel({
 //   loanId, lenderName, reloadKey, onClose, onChanged, onDeleted, onMove, onEdit,
@@ -2002,6 +2020,7 @@
 //         {d && tab === "timeline" && <TimelineTab d={d} />}
 //         {d && tab === "commission" && <CommissionTab d={d} />}
 //         {d && tab === "credit" && <CreditTab d={d} onChange={reload} canManageCredit={checkPerm("credit_checks", "create")} />}
+//         {d && tab === "banxx" && loan && isBanxxPersonalLoanType(loan.loan_type) && <BanxxPersonalLoan loan={loan} />}
 //       </div>
 
 //       <div className="p-3 border-t flex gap-2 bg-card">
@@ -2532,6 +2551,7 @@ import {
   PromptModal, inputCls, btnPrimary, btnGhost, th, td,
 } from "@/components/fintech/ui";
 import { StageModal } from "@/components/fintech/stage-modal";
+import { BanxxPersonalLoan } from "@/components/fintech/banxx-personal-loan";
 import { cn } from "@/lib/utils";
 
 export const Route = defineRoute("/_authenticated/fintech/applications")({
@@ -2810,7 +2830,12 @@ function ApplicationsPage() {
 }
 
 // ═══════════════════════════ 360 PANEL ═══════════════════════════
-type PTab = "overview" | "documents" | "timeline" | "commission" | "credit";
+type PTab = "overview" | "documents" | "timeline" | "commission" | "credit" | "offers";
+
+function isBanxxPersonalLoanType(value?: string | null) {
+  const normalized = String(value ?? "").toLowerCase().replace(/[ _-]+/g, " ").trim();
+  return normalized.includes("personal") || ["pl", "instant loan", "salary advance"].includes(normalized);
+}
 
 function Loan360Panel({
   loanId, lenderName, reloadKey, onClose, onChanged, onDeleted, onMove, onEdit,
@@ -2878,6 +2903,7 @@ function Loan360Panel({
       <Tabs<PTab> value={tab} onChange={setTab} tabs={[
         { key: "overview", label: "Overview" }, { key: "documents", label: "Docs" }, { key: "timeline", label: "Timeline" },
         { key: "commission", label: "Payout" }, { key: "credit", label: "Credit" },
+        { key: "offers", label: "Available Offers" },
       ]} />
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -2891,6 +2917,14 @@ function Loan360Panel({
         {d && tab === "timeline" && <TimelineTab d={d} />}
         {d && tab === "commission" && <CommissionTab d={d} />}
         {d && tab === "credit" && <CreditTab d={d} onChange={reload} canManageCredit={checkPerm("credit_checks", "create")} />}
+        {d && tab === "offers" && (
+          <>
+            <EligibleLenders loan={d.loan} onChange={reload} canSelect={Boolean(canEdit) && d.loan.stage === "docs_pending"} />
+            {isBanxxPersonalLoanType(d.loan.loan_type) && (
+              <BanxxPersonalLoan key={d.loan.id} loan={d.loan} canSubmitApplication={checkPerm("loans", "submit")} />
+            )}
+          </>
+        )}
       </div>
 
       <div className="p-3 border-t flex gap-2 bg-card">
@@ -2928,7 +2962,7 @@ function InfoRow({ k, v }: { k: string; v: React.ReactNode }) {
 // ── Eligibility criteria of the loan type (what blocks the next stage) ──
 function EligibilityCard({ rules }: { rules?: CriteriaRule[] }) {
   if (!rules?.length) return null;
-  const failed = rules.filter((r) => r.ok === false).length;
+  const failed = rules.filter((r) => r.ok !== true).length;
   return (
     <Card className="p-4">
       <div className="flex items-center justify-between">
@@ -3056,8 +3090,6 @@ function OverviewTab({ d, lenderName, onChange }: { d: Loan360; lenderName: Reco
         </dl>
       </Card>
 
-      {l.stage === "docs_pending" && <EligibleLenders loan={l} onChange={onChange} />}
-
       {d.lender?.rm_name && (
         <Card className="p-4">
           <h4 className="font-semibold text-sm mb-1">Lender RM</h4>
@@ -3104,7 +3136,7 @@ function SanctionLetterCard({ loan, onChange }: { loan: Loan; onChange: () => vo
   );
 }
 
-function EligibleLenders({ loan, onChange }: { loan: Loan; onChange: () => void }) {
+function EligibleLenders({ loan, onChange, canSelect }: { loan: Loan; onChange: () => void; canSelect: boolean }) {
   const { data, loading, error } = useApi<EligibleLender[]>(`/loans/${loan.id}/eligible-lenders`);
   const [err, setErr] = useState("");
   async function pick(id: number) {
@@ -3113,11 +3145,11 @@ function EligibleLenders({ loan, onChange }: { loan: Loan; onChange: () => void 
   }
   return (
     <Card className="p-4 space-y-2">
-      <h4 className="font-semibold text-sm">Suggested lenders <span className="text-xs font-normal text-muted-foreground">(best payout first)</span></h4>
+      <h4 className="font-semibold text-sm">Matching manual lenders</h4>
       {(error || err) && <ErrorBox message={error || err} />}
       {loading && <Loading />}
       {data && data.length === 0 && <p className="text-sm text-muted-foreground">No lender matches this product / ticket size / tenure.</p>}
-      {data?.slice(0, 5).map((l) => (
+      {data?.map((l) => (
         <div key={l.id} className="flex items-center justify-between gap-2 rounded-lg border p-2.5">
           <div className="min-w-0">
             <p className="text-sm font-medium truncate">{l.name}</p>
@@ -3127,7 +3159,7 @@ function EligibleLenders({ loan, onChange }: { loan: Loan; onChange: () => void 
           </div>
           {loan.lender_id === l.id
             ? <span className="text-xs text-emerald-600 font-medium">Selected</span>
-            : <button className={btnGhost + " h-8! px-2.5! text-xs"} onClick={() => pick(l.id)}>Select</button>}
+            : canSelect && <button className={btnGhost + " h-8! px-2.5! text-xs"} onClick={() => pick(l.id)}>Select</button>}
         </div>
       ))}
     </Card>
@@ -3238,7 +3270,7 @@ function DocTypeSelect({ value, onChange, className }: { value: string; onChange
 function buildCategories(checklist?: ChecklistItem[] | null): DocCategory[] {
   if (!checklist?.length) return CATEGORIES;
   const cats: DocCategory[] = checklist.map((c) => ({
-    key: c.category, category: c.label, required: c.is_required !== false, conditional: !!c.conditional, note: c.note,
+    key: c.category ?? c.label, category: c.label, required: c.is_required !== false, conditional: !!c.conditional, note: c.note,
     documents: c.accepted_documents?.length ? c.accepted_documents : c.accepted_types.map((t) => ({ value: t, label: label(t) })),
   }));
   if (!cats.some((c) => /other|custom/i.test(c.category + c.key)))
@@ -3747,7 +3779,9 @@ function DocumentsTab({ d, onChange, canDeleteKyc, onManualChange }: { d: Loan36
                             <StatusBadge status={st2} />
                           </div>
                           {doc.rejection_reason && st2 === "rejected" && <p className="text-xs text-red-600 mt-1">Reason: {doc.rejection_reason}</p>}
-                          {doc.ocr && <OcrPanel ocr={doc.ocr} />}
+                          {doc.ocr ? <OcrPanel ocr={doc.ocr} /> : doc.status === "pending" && ["pan", "aadhaar"].includes(doc.doc_type) && (
+                            <p className="mt-2 text-xs text-muted-foreground">No verification result was recorded for this upload. Use Read &amp; verify to check it.</p>
+                          )}
                           <div className="flex gap-1.5 mt-2 flex-wrap">
                             <button className={btnGhost + " !h-7 !px-2 text-xs"} onClick={() => peekKyc(doc.id)}>
                               <Eye className="h-3.5 w-3.5" />Peek
@@ -3947,7 +3981,13 @@ function LoanFormModal({
   const [criteria, setCriteria] = useState<CriteriaRule[]>([]);
   const [syncing, setSyncing] = useState(false);
   const isEdit = !!loan;
-  const product: LoanProduct | undefined = products.find((p) => p.key === typeKey);
+  const legacyType = loan?.loan_type && !productKeyOf(products, loan.loan_type) ? loan.loan_type : null;
+  const legacyProduct: LoanProduct | undefined = legacyType && products[0] ? {
+    ...products[0], key: "legacy", label: legacyType, description: "", co_applicant: "none",
+    fields: products[0].fields.filter((field) => field.key === "employment_type"),
+    documents: {},
+  } : undefined;
+  const product = typeKey === "legacy" ? legacyProduct : products.find((p) => p.key === typeKey);
 
   // ── fill the form from a loan (or blank for a new application) ──
   function initFrom(src: Loan | null) {
@@ -3959,7 +3999,7 @@ function LoanFormModal({
         applicant_pan: s(src.applicant_pan), applicant_aadhaar: s(src.applicant_aadhaar), applicant_dob: s(src.applicant_dob).slice(0, 10),
         loan_amount: s(src.loan_amount), tenure_months: s(src.tenure_months), interest_rate: s(src.interest_rate), lender_id: s(src.lender_id),
       });
-      setTypeKey(productKeyOf(products, src.loan_type) ?? products[0].key);
+      setTypeKey(productKeyOf(products, src.loan_type) ?? (src.loan_type ? "legacy" : ""));
       // every known answer – from columns AND custom_fields – so switching type keeps shared values (e.g. property value)
       const vals: FormVals = {};
       products.forEach((p) => p.fields.forEach((fl) => {
@@ -4000,22 +4040,29 @@ function LoanFormModal({
   // ── lenders for THIS loan type / amount / tenure ──
   useEffect(() => {
     if (!open || !product) return;
+    let current = true;
+    setOptions([]);
+    setLenderBusy(true);
     const t = setTimeout(async () => {
-      setLenderBusy(true);
       try {
-        const query: Record<string, any> = { loan_type: product.label, include_excluded: true };
+        const query: Record<string, any> = { loan_type: product.label };
         if (Number(f.loan_amount) > 0) query.loan_amount = Number(f.loan_amount);
         if (Number(f.tenure_months) > 0) query.tenure_months = Number(f.tenure_months);
-        setOptions(await api<LenderOption[]>("/loan-products/lenders", { query }));
-      } catch { setOptions([]); } finally { setLenderBusy(false); }
+        const matches = await api<LenderOption[]>("/loan-products/lenders", { query });
+        if (current) setOptions(matches);
+      } catch {
+        if (current) setOptions([]);
+      } finally {
+        if (current) setLenderBusy(false);
+      }
     }, 350);
-    return () => clearTimeout(t);
+    return () => { current = false; clearTimeout(t); };
   }, [open, product?.key, f.loan_amount, f.tenure_months]);
 
   // ── documents that will be required for what is entered so far ──
   const valuesKey = JSON.stringify(v);
   useEffect(() => {
-    if (!open || !product) return;
+    if (!open || !product || product.key === "legacy") { setDocs([]); return; }
     const t = setTimeout(() => {
       api<ProductDocGroup[]>(`/loan-products/${product.key}/documents`, {
         method: "POST", body: { ...v, loan_amount: Number(f.loan_amount) || 0 },
@@ -4026,13 +4073,13 @@ function LoanFormModal({
 
   // ── eligibility criteria of this loan type, checked live against what has been entered ──
   useEffect(() => {
-    if (!open || !product) return;
+    if (!open || !product || product.key === "legacy") { setCriteria([]); return; }
     const t = setTimeout(() => {
       api<{ rules: CriteriaRule[] }>(`/loan-products/${product.key}/check`, {
         method: "POST",
         body: {
           ...v,
-          loan_amount: Number(f.loan_amount) || 0, tenure_months: Number(f.tenure_months) || 0,
+          loan_amount: f.loan_amount === "" ? null : Number(f.loan_amount), tenure_months: f.tenure_months === "" ? null : Number(f.tenure_months),
           interest_rate: f.interest_rate === "" ? null : Number(f.interest_rate),
           applicant_dob: f.applicant_dob || null, lender_id: f.lender_id ? Number(f.lender_id) : null,
           cibil_score: loan?.cibil_score ?? null,
@@ -4047,10 +4094,10 @@ function LoanFormModal({
   const n = (x: string) => (x === "" ? undefined : Number(x));
   const get = (k: string) => v[k];
 
+  const canSaveWithoutRate = product?.key === "personal" && !f.lender_id && (!loan || loan.stage === "docs_pending");
   const selected = options.find((o) => String(o.id) === f.lender_id);
   const selectedName = selected?.name ?? lenders.find((l) => String(l.id) === f.lender_id)?.name;
   const eligible = options.filter((o) => o.eligible);
-  const excluded = options.filter((o) => !o.eligible);
 
   function pickLender(o: LenderOption) {
     setF((p) => ({
@@ -4075,7 +4122,8 @@ function LoanFormModal({
     if (aad && !/^X{8}\d{4}$/.test(aad) && aad.replace(/\D/g, "").length !== 12) return "Aadhaar must be 12 digits";
     if (!(amt > 0)) return "Loan amount is required";
     if (!(months >= 1 && months <= 360)) return "Tenure must be between 1 and 360 months";
-    if (!(rate >= 0 && rate <= 50)) return "Interest rate must be between 0 and 50%";
+    if (!(canSaveWithoutRate && f.interest_rate === "") && !(rate >= 0 && rate <= 50))
+      return "Interest rate must be between 0 and 50%";
     if (selected) {
       if (!selected.eligible) return `${selected.name} is not available for this application: ${selected.reason}`;
       if (selected.interest_rate_min != null && selected.interest_rate_max != null && (rate < selected.interest_rate_min || rate > selected.interest_rate_max))
@@ -4085,7 +4133,6 @@ function LoanFormModal({
       if (!fieldVisible(fl, get)) continue;
       const val = v[fl.key];
       const empty = val === undefined || val === null || (typeof val === "string" && val.trim() === "");
-      if (fl.required && empty && fl.type !== "boolean") return `${fl.label} is required`;
       if (empty) continue;
       if (fl.type === "number") {
         const num = Number(val);
@@ -4105,7 +4152,7 @@ function LoanFormModal({
     if (!product) return;
     setBusy(true); setErr("");
     try {
-      const keepType = isEdit && loan && productKeyOf(products, loan.loan_type) === product.key;
+      const keepType = isEdit && loan && (product.key === "legacy" || productKeyOf(products, loan.loan_type) === product.key);
       const body: Record<string, any> = {
         applicant_name: f.applicant_name.trim(), applicant_phone: f.applicant_phone.trim(),
         applicant_email: f.applicant_email.trim() || undefined,
@@ -4114,7 +4161,7 @@ function LoanFormModal({
         applicant_dob: f.applicant_dob ? new Date(f.applicant_dob).toISOString() : undefined,
         loan_type: keepType ? loan!.loan_type : product.label,
         loan_amount: Number(f.loan_amount), tenure_months: Number(f.tenure_months),
-        interest_rate: Number(f.interest_rate), lender_id: n(f.lender_id),
+        interest_rate: n(f.interest_rate) ?? null, lender_id: n(f.lender_id) ?? null,
       };
       const custom: Record<string, any> = {};
       product.fields.forEach((fl) => {
@@ -4206,6 +4253,18 @@ function LoanFormModal({
         </div>
       ) : null}
 
+      <Field label="Loan type *" className="mb-3">
+        <select className={inputCls} value={typeKey} onChange={(event) => {
+          setTypeKey(event.target.value);
+          setF((prev) => ({ ...prev, lender_id: "", interest_rate: rateAuto ? "" : prev.interest_rate }));
+        }}>
+          <option value="" disabled>Select loan type</option>
+          {products.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+          {legacyProduct && <option value="legacy">{legacyProduct.label}</option>}
+        </select>
+        {product?.description && <p className="mt-0.5 text-[11px] text-muted-foreground">{product.description}</p>}
+      </Field>
+
       {product && (
         <div className="grid grid-cols-2 gap-3">
           {/* ───── 1. applicant ───── */}
@@ -4219,12 +4278,6 @@ function LoanFormModal({
 
           {/* ───── 2. what is being financed ───── */}
           <SectionTitle>Loan requirement</SectionTitle>
-          <Field label="Loan type *" className="col-span-2">
-            <select className={inputCls} value={typeKey} onChange={(e) => { setTypeKey(e.target.value); setF((p) => ({ ...p, lender_id: "", interest_rate: rateAuto ? "" : p.interest_rate })); }}>
-              {products.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-            </select>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">{product.description}</p>
-          </Field>
           <Field label="Loan amount (₹) *">
             <input type="number" className={inputCls} value={f.loan_amount} onChange={set("loan_amount")} step={product.amount.step} />
           </Field>
@@ -4253,7 +4306,9 @@ function LoanFormModal({
             </p>
             {eligible.length === 0 && !lenderBusy && (
               <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-300">
-                No active lender offers this combination. Check the Lender Master (products, ticket size, tenure) or change the amount / tenure.
+                {product.key === "personal"
+                  ? "No matching manual lenders. Save the application, then open Available Offers to request Banxx offers."
+                  : "No matching lenders. Check the Lender Master or update the requested amount or tenure."}
               </p>
             )}
             <div className="grid gap-2 sm:grid-cols-2">
@@ -4279,17 +4334,21 @@ function LoanFormModal({
                 );
               })}
             </div>
-            {excluded.length > 0 && (
-              <details className="text-xs text-muted-foreground">
-                <summary className="cursor-pointer">{excluded.length} lender{excluded.length === 1 ? "" : "s"} not available for this application</summary>
-                <ul className="mt-1 list-disc space-y-0.5 pl-5">{excluded.map((o) => <li key={o.id}><b>{o.name}</b> — {o.reason}</li>)}</ul>
-              </details>
+            {f.lender_id && (
+              <div className="flex items-center gap-2">
+                {!lenderBusy && !selected && <p className="text-xs text-amber-600">{selectedName ?? "Selected lender"} is unavailable for this application.</p>}
+                <button type="button" className={btnGhost} onClick={() => setF((prev) => ({ ...prev, lender_id: "" }))}>Clear lender selection</button>
+              </div>
             )}
-            {f.lender_id && !selected && selectedName && <p className="text-xs text-amber-600">Selected lender: {selectedName} (not in the available list)</p>}
           </div>
-          <Field label="Interest rate (% p.a.) *">
+          <Field label={canSaveWithoutRate ? "Interest rate (% p.a.) · optional for Banxx" : "Interest rate (% p.a.) *"}>
             <input type="number" step="0.01" className={inputCls} value={f.interest_rate}
               onChange={(e) => { setRateAuto(false); setF((p) => ({ ...p, interest_rate: e.target.value })); }} />
+            {canSaveWithoutRate && !f.interest_rate && (
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Leave this blank to request Banxx offers. EMI and affordability depend on the lender's terms.
+              </p>
+            )}
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               {selected && selected.interest_rate_min != null
                 ? `${selected.name}: ${selected.interest_rate_min}%${selected.interest_rate_max != null ? ` – ${selected.interest_rate_max}%` : ""}`
@@ -4318,9 +4377,9 @@ function LoanFormModal({
                 <span className={r.ok === false ? "text-red-600" : r.ok === null ? "text-muted-foreground" : ""}>{r.message}</span>
               </div>
             ))}
-            {criteria.some((r) => r.ok === false) && (
+            {criteria.some((r) => r.ok !== true) && (
               <p className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-xs font-medium text-red-700 dark:text-red-300">
-                {criteria.filter((r) => r.ok === false).length} criteria not met. You can save this application, but it cannot be moved to the next stage until they are fixed.
+                {criteria.filter((r) => r.ok !== true).length} criteria not met. You can save this application, but it cannot be moved to the next stage until they are fixed.
               </p>
             )}
           </div>

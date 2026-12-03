@@ -1,8 +1,9 @@
 // // src/routes/_authenticated/fintech.lenders.tsx — Lender master
 // import { useEffect, useState } from "react";
+// import { useAuth } from "@/hooks/use-auth";
 // import { defineRoute } from "@/lib/router-compat";
-// import { Plus, Search, Pencil, Trash2, Landmark, Phone, Mail, Clock, Percent, BarChart3, Power, X } from "lucide-react";
-// import { api, useApi, Lender, LenderDeals, LOAN_TYPES, STAGES, inr, inrCompact, fmtDate, label } from "@/lib/fintech-api";
+// import { Plus, Search, Pencil, Trash2, Landmark, Phone, Mail, Clock, Percent, BarChart3, Power, X, ShieldCheck, Globe } from "lucide-react";
+// import { api, useApi, Lender, LenderDeals, PlatformLender, LOAN_TYPES, STAGES, inr, inrCompact, fmtDate, label } from "@/lib/fintech-api";
 // import {
 //   PageHeader, Card, Modal, Field, Pill, Loading, Empty, ErrorBox, StatCard, StageBadge,
 //   inputCls, btnPrimary, btnGhost, th, td,
@@ -46,7 +47,7 @@
 //     <div className="p-6 space-y-5">
 //       <PageHeader
 //         title="Lenders" subtitle="Banks and NBFCs you're empanelled with"
-//         actions={<button className={btnPrimary} onClick={() => setEdit({ bank_type: "Bank", payout_cycle: "monthly", payout_percentage: 1, is_active: true })}><Plus className="h-4 w-4" />Add Lender</button>}
+//         actions={isSuperAdmin ? <button className={btnPrimary} onClick={() => setEdit({ bank_type: "Bank", payout_cycle: "monthly", payout_percentage: 1, is_active: true })}><Plus className="h-4 w-4" />Add Lender</button> : null}
 //       />
 //       <div className="grid gap-4 grid-cols-2 xl:grid-cols-4">
 //         <StatCard icon={<Landmark className="h-5 w-5" />} label={showInactive ? "Disabled lenders" : "Active lenders"} value={data?.length ?? 0} tone="blue" />
@@ -118,7 +119,7 @@
 //         </div>
 //       )}
 
-//       <LenderModal lender={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />
+//       {isSuperAdmin && <LenderModal lender={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
 //       <DealsModal lender={deals} onClose={() => setDeals(null)} />
 //     </div>
 //   );
@@ -256,6 +257,52 @@
 // }
 
 // // ═════════════ Past deals ═════════════
+// function PlatformLenderModal({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+//   const [form, setForm] = useState({ name: "", short_code: "", bank_type: "Bank", website: "", supported_products: ["Personal Loan"], payout_percentage: "1", interest_rate_min: "", interest_rate_max: "", processing_fee_pct: "", min_ticket_size: "", max_ticket_size: "", min_tenure_months: "", max_tenure_months: "", notes: "" });
+//   const [busy, setBusy] = useState(false);
+//   const [error, setError] = useState("");
+//   if (!open) return null;
+//   const set = (key: keyof typeof form) => (e: any) => setForm((p) => ({ ...p, [key]: e.target.value } as typeof form));
+//   const toggleProduct = (value: string) => setForm((p) => ({ ...p, supported_products: p.supported_products.includes(value) ? p.supported_products.filter((x) => x !== value) : [...p.supported_products, value] }));
+//   const numeric = (value: string) => value.trim() === "" ? undefined : Number(value);
+//   async function save() {
+//     setError("");
+//     if (form.name.trim().length < 2) return setError("Enter a lender name.");
+//     if (form.short_code.trim().length < 2) return setError("Enter a short code.");
+//     if (!(Number(form.payout_percentage) > 0 && Number(form.payout_percentage) <= 10)) return setError("Payout percentage must be greater than 0 and at most 10.");
+//     setBusy(true);
+//     try {
+//       await api("/lenders/platform", { method: "POST", body: {
+//         name: form.name.trim(), short_code: form.short_code.trim().toUpperCase(), bank_type: form.bank_type, website: form.website.trim() || undefined,
+//         supported_products: form.supported_products, payout_percentage: Number(form.payout_percentage), payout_cycle: "monthly",
+//         interest_rate_min: numeric(form.interest_rate_min), interest_rate_max: numeric(form.interest_rate_max), processing_fee_pct: numeric(form.processing_fee_pct),
+//         min_ticket_size: numeric(form.min_ticket_size), max_ticket_size: numeric(form.max_ticket_size), min_tenure_months: numeric(form.min_tenure_months), max_tenure_months: numeric(form.max_tenure_months), notes: form.notes.trim() || undefined,
+//       } });
+//       onSaved();
+//     } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+//   }
+//   return <Modal open onClose={onClose} title="Add platform lender" width="max-w-3xl" footer={<><button className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} onClick={save} disabled={busy}>{busy ? "Saving…" : "Save lender"}</button></>}>
+//     {error && <ErrorBox message={error} />}
+//     <div className="grid gap-3 sm:grid-cols-2">
+//       <Field label="Lender name *"><input className={inputCls} value={form.name} onChange={set("name")} /></Field>
+//       <Field label="Short code *"><input className={inputCls} value={form.short_code} onChange={set("short_code")} /></Field>
+//       <Field label="Lender type"><select className={inputCls} value={form.bank_type} onChange={set("bank_type")}><option>Bank</option><option>NBFC</option><option>HFC</option><option>Co-op</option><option>Fintech</option></select></Field>
+//       <Field label="Website"><input className={inputCls} value={form.website} onChange={set("website")} placeholder="https://" /></Field>
+//       <Field label="Payout percentage *"><input type="number" min="0.01" max="10" step="0.01" className={inputCls} value={form.payout_percentage} onChange={set("payout_percentage")} /></Field>
+//       <Field label="Processing fee (%)"><input type="number" step="0.01" className={inputCls} value={form.processing_fee_pct} onChange={set("processing_fee_pct")} /></Field>
+//       <Field label="Interest rate min (%)"><input type="number" step="0.01" className={inputCls} value={form.interest_rate_min} onChange={set("interest_rate_min")} /></Field>
+//       <Field label="Interest rate max (%)"><input type="number" step="0.01" className={inputCls} value={form.interest_rate_max} onChange={set("interest_rate_max")} /></Field>
+//       <Field label="Minimum ticket (₹)"><input type="number" className={inputCls} value={form.min_ticket_size} onChange={set("min_ticket_size")} /></Field>
+//       <Field label="Maximum ticket (₹)"><input type="number" className={inputCls} value={form.max_ticket_size} onChange={set("max_ticket_size")} /></Field>
+//       <Field label="Minimum tenure (months)"><input type="number" className={inputCls} value={form.min_tenure_months} onChange={set("min_tenure_months")} /></Field>
+//       <Field label="Maximum tenure (months)"><input type="number" className={inputCls} value={form.max_tenure_months} onChange={set("max_tenure_months")} /></Field>
+//       <div className="sm:col-span-2"><p className="mb-2 text-xs font-medium">Supported loan products</p><div className="flex flex-wrap gap-2">{LOAN_TYPES.map((product) => <label key={product} className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs"><input type="checkbox" checked={form.supported_products.includes(product)} onChange={() => toggleProduct(product)} />{product}</label>)}</div></div>
+//       <Field label="Notes" className="sm:col-span-2"><textarea className={inputCls + " min-h-20 py-2"} value={form.notes} onChange={set("notes")} /></Field>
+//     </div>
+//     <p className="mt-3 text-[11px] text-muted-foreground">This shared directory is platform-wide. Only SuperAdmin can create or disable these entries; backend authorization remains authoritative.</p>
+//   </Modal>;
+// }
+
 // function DealsModal({ lender, onClose }: { lender: Lender | null; onClose: () => void }) {
 //   const [stage, setStage] = useState("");
 //   const { data, loading, error } = useApi<LenderDeals>(lender ? `/lenders/${lender.id}/deals` : null, { stage, limit: 100 });
@@ -314,10 +361,11 @@
 
 
 // src/routes/_authenticated/fintech.lenders.tsx — Lender master
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import { defineRoute } from "@/lib/router-compat";
-import { Plus, Search, Pencil, Trash2, Landmark, Phone, Mail, Clock, Percent, BarChart3, Power, X } from "lucide-react";
-import { api, useApi, Lender, LenderDeals, LOAN_TYPES, STAGES, inr, inrCompact, fmtDate, label } from "@/lib/fintech-api";
+import { Plus, Search, Pencil, Trash2, Landmark, Phone, Mail, Clock, Percent, BarChart3, Power, X, ShieldCheck, Globe } from "lucide-react";
+import { api, useApi, Lender, LenderDeals, PlatformLender, LOAN_TYPES, STAGES, useLoanProducts, inr, inrCompact, fmtDate, label } from "@/lib/fintech-api";
 import {
   PageHeader, Card, Modal, Field, Pill, Loading, Empty, ErrorBox, StatCard, StageBadge,
   inputCls, btnPrimary, btnGhost, th, td,
@@ -332,8 +380,15 @@ const BANK_TYPES = ["Bank", "NBFC", "HFC", "Co-op"];
 const CYCLES = ["weekly", "fortnightly", "monthly", "quarterly"];
 
 function LendersPage() {
+  const { isSuperAdmin, isAdmin } = useAuth();
+  const platform = useApi<PlatformLender[]>("/lenders/platform");
+  const [platformEdit, setPlatformEdit] = useState<PlatformLender | "new" | null>(null);
+  const [criteriaOpen, setCriteriaOpen] = useState(false);
+  const [platformError, setPlatformError] = useState("");
+  const [platformBusyId, setPlatformBusyId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
+  const banxx = useApi<{ banxx_lenders: { provider_lender_id: number; name: string; logo_url?: string }[] }>("/lenders/unified", { search: q });
   const [bankType, setBankType] = useState("");
   const [product, setProduct] = useState("");
   const [showInactive, setShowInactive] = useState(false);
@@ -343,8 +398,15 @@ function LendersPage() {
   useEffect(() => { const t = setTimeout(() => setQ(search), 300); return () => clearTimeout(t); }, [search]);
 
   const { data, loading, error, reload } = useApi<Lender[]>("/lenders", {
-    search: q, bank_type: bankType, product, is_active: !showInactive, limit: 500,
+    search: q, bank_type: bankType, product, is_active: !showInactive, include_shared: false, limit: 500,
   });
+
+  async function togglePlatform(lender: PlatformLender) {
+    setPlatformError(""); setPlatformBusyId(lender.id);
+    try { await api(`/lenders/platform/${lender.id}/toggle-active`, { method: "PATCH" }); await platform.reload(); }
+    catch (e: any) { setPlatformError(e.message); }
+    finally { setPlatformBusyId(null); }
+  }
 
   async function toggle(l: Lender) {
     if (l.is_active && !confirm(`Disable ${l.name}? Existing applications keep their link.`)) return;
@@ -360,9 +422,51 @@ function LendersPage() {
   return (
     <div className="p-6 space-y-5">
       <PageHeader
-        title="Lenders" subtitle="Banks and NBFCs you're empanelled with"
-        actions={<button className={btnPrimary} onClick={() => setEdit({ bank_type: "Bank", payout_cycle: "monthly", payout_percentage: 1, is_active: true })}><Plus className="h-4 w-4" />Add Lender</button>}
+        title="Lender Master"
+        actions={isAdmin && <div className="flex flex-wrap gap-2">
+          <button className={btnGhost} onClick={() => setCriteriaOpen(true)}>Loan eligibility settings</button>
+          <button className={btnPrimary} onClick={() => setEdit({ bank_type: "Bank", payout_cycle: "monthly", payout_percentage: 1, is_active: true })}><Plus className="h-4 w-4" />Add Lender</button>
+        </div>}
       />
+
+      <Card className="p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <div className="rounded-lg bg-primary/10 p-2 text-primary"><Globe className="h-5 w-5" /></div>
+            <div><h3 className="font-semibold">Platform lender directory</h3><p className="text-xs text-muted-foreground">Shared manual lender records managed centrally. Banxx offers remain attached to individual customer applications.</p></div>
+          </div>
+          {isSuperAdmin && <button className={btnPrimary} onClick={() => setPlatformEdit("new")}><Plus className="h-4 w-4" />Add platform lender</button>}
+        </div>
+        {platform.error && <ErrorBox message={platform.error} />}
+        {platformError && <ErrorBox message={platformError} />}
+        {platform.loading ? <p className="text-sm text-muted-foreground">Loading platform lenders…</p> : !platform.data?.length ? <p className="text-sm text-muted-foreground">No platform lenders have been added yet.</p> : (
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {platform.data.map((lender) => <div key={lender.id} className="rounded-lg border p-3 space-y-2">
+              <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-semibold text-sm truncate">{lender.name}</p><p className="text-xs text-muted-foreground">{lender.short_code} · {lender.bank_type}</p></div><span className={`rounded-full px-2 py-0.5 text-[10px] ${lender.is_active ? "bg-emerald-500/10 text-emerald-600" : "bg-muted text-muted-foreground"}`}>{lender.is_active ? "Active" : "Disabled"}</span></div>
+              <div className="flex flex-wrap gap-1">{(lender.supported_products ?? []).map((p) => <Pill key={p} tone="bg-blue-500/10 text-blue-600">{p}</Pill>)}</div>
+              <p className="text-xs text-muted-foreground">Rate: {lender.interest_rate_min ?? "—"}%–{lender.interest_rate_max ?? "—"}% · Payout: {lender.payout_percentage}%</p>
+              {lender.website && <a href={lender.website} target="_blank" rel="noreferrer" className="text-xs text-primary hover:underline">Website</a>}
+              {isSuperAdmin && <button className={btnGhost + " w-full"} onClick={() => setPlatformEdit(lender)}><Pencil className="h-3.5 w-3.5" />Edit platform lender</button>}
+              {isSuperAdmin && <button className={btnGhost + " w-full"} disabled={platformBusyId === lender.id} onClick={() => togglePlatform(lender)}><Power className="h-3.5 w-3.5" />{platformBusyId === lender.id ? "Updating…" : lender.is_active ? "Disable platform lender" : "Enable platform lender"}</button>}
+            </div>)}
+          </div>
+        )}
+        {!isSuperAdmin && <p className="flex items-center gap-1 text-[11px] text-muted-foreground"><ShieldCheck className="h-3.5 w-3.5" />Only platform SuperAdmin can add or disable shared lenders.</p>}
+      </Card>
+      <Card className="p-4 space-y-3">
+        <h3 className="font-semibold">Banxx lenders</h3>
+        {banxx.error && <ErrorBox message={banxx.error} />}
+        {banxx.loading ? <Loading /> : !banxx.data?.banxx_lenders.length
+          ? <p className="text-sm text-muted-foreground">{q ? "No Banxx lenders match this search." : "Lenders appear here when Banxx returns them for a Personal Loan application."}</p>
+          : <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {banxx.data.banxx_lenders.map((lender) => (
+                <li key={lender.provider_lender_id} className="flex items-center gap-3 rounded-lg border p-3 text-sm font-medium">
+                  {lender.logo_url ? <img className="h-8 w-8 rounded object-contain" src={lender.logo_url} alt="" /> : <Landmark className="h-4 w-4" />}
+                  {lender.name}
+                </li>
+              ))}
+            </ul>}
+      </Card>
       <div className="grid gap-4 grid-cols-2 xl:grid-cols-4">
         <StatCard icon={<Landmark className="h-5 w-5" />} label={showInactive ? "Disabled lenders" : "Active lenders"} value={data?.length ?? 0} tone="blue" />
         <StatCard icon={<Percent className="h-5 w-5" />} label="Avg payout" value={`${avgPayout.toFixed(2)}%`} tone="green" />
@@ -423,17 +527,24 @@ function LendersPage() {
               </div>
 
               <div className="flex gap-2 mt-auto pt-1">
-                <button className={btnGhost + " flex-1"} onClick={() => setDeals(l)}><BarChart3 className="h-4 w-4" />Deals</button>
-                <button className={btnGhost} title="Edit" onClick={() => setEdit(l)}><Pencil className="h-4 w-4" /></button>
-                <button className={btnGhost} title={l.is_active ? "Disable" : "Enable"} onClick={() => toggle(l)}><Power className="h-4 w-4" /></button>
-                {!l.is_active && <button className={btnGhost + " text-red-600"} title="Delete permanently" onClick={() => hardDelete(l)}><Trash2 className="h-4 w-4" /></button>}
+                <button className={btnGhost + (isAdmin ? " flex-1" : " w-full")} onClick={() => setDeals(l)}><BarChart3 className="h-4 w-4" />Deals</button>
+                {isAdmin && <>
+                  <button className={btnGhost} title="Edit" onClick={() => setEdit(l)}><Pencil className="h-4 w-4" /></button>
+                  <button className={btnGhost} title={l.is_active ? "Disable" : "Enable"} onClick={() => toggle(l)}><Power className="h-4 w-4" /></button>
+                  {!l.is_active && <button className={btnGhost + " text-red-600"} title="Delete permanently" onClick={() => hardDelete(l)}><Trash2 className="h-4 w-4" /></button>}
+                </>}
               </div>
             </Card>
           ))}
         </div>
       )}
 
-      <LenderModal lender={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />
+      {isAdmin && <LenderModal lender={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
+      {isSuperAdmin && platformEdit && (
+        <PlatformLenderModal lender={platformEdit === "new" ? null : platformEdit} onClose={() => setPlatformEdit(null)}
+          onSaved={() => { setPlatformEdit(null); platform.reload(); }} />
+      )}
+      {isAdmin && criteriaOpen && <LoanCriteriaModal onClose={() => setCriteriaOpen(false)} />}
       <DealsModal lender={deals} onClose={() => setDeals(null)} />
     </div>
   );
@@ -578,6 +689,60 @@ function LenderModal({ lender, onClose, onSaved }: { lender: Partial<Lender> | n
 }
 
 // ═════════════ Past deals ═════════════
+function PlatformLenderModal({ lender, onClose, onSaved }: { lender: PlatformLender | null; onClose: () => void; onSaved: () => void }) {
+  const str = (value: number | string | null | undefined) => String(value ?? "");
+  const [form, setForm] = useState({
+    name: lender?.name ?? "", short_code: lender?.short_code ?? "", bank_type: lender?.bank_type ?? "Bank",
+    website: lender?.website ?? "", supported_products: lender?.supported_products ?? ["Personal Loan"],
+    payout_percentage: str(lender?.payout_percentage ?? 1), interest_rate_min: str(lender?.interest_rate_min),
+    interest_rate_max: str(lender?.interest_rate_max), processing_fee_pct: str(lender?.processing_fee_pct),
+    min_ticket_size: str(lender?.min_ticket_size), max_ticket_size: str(lender?.max_ticket_size),
+    min_tenure_months: str(lender?.min_tenure_months), max_tenure_months: str(lender?.max_tenure_months),
+    notes: lender?.notes ?? "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (key: keyof typeof form) => (e: any) => setForm((p) => ({ ...p, [key]: e.target.value } as typeof form));
+  const toggleProduct = (value: string) => setForm((p) => ({ ...p, supported_products: p.supported_products.includes(value) ? p.supported_products.filter((x) => x !== value) : [...p.supported_products, value] }));
+  const numeric = (value: string) => value.trim() === "" ? undefined : Number(value);
+  async function save() {
+    setError("");
+    if (form.name.trim().length < 2) return setError("Enter a lender name.");
+    if (form.short_code.trim().length < 2) return setError("Enter a short code.");
+    if (!(Number(form.payout_percentage) > 0 && Number(form.payout_percentage) <= 10)) return setError("Payout percentage must be greater than 0 and at most 10.");
+    setBusy(true);
+    try {
+      await api(lender ? `/lenders/platform/${lender.id}` : "/lenders/platform", { method: lender ? "PUT" : "POST", body: {
+        name: form.name.trim(), short_code: form.short_code.trim().toUpperCase(), bank_type: form.bank_type, website: form.website.trim() || undefined,
+        supported_products: form.supported_products, payout_percentage: Number(form.payout_percentage), payout_cycle: lender?.payout_cycle ?? "monthly", logo_url: lender?.logo_url,
+        interest_rate_min: numeric(form.interest_rate_min), interest_rate_max: numeric(form.interest_rate_max), processing_fee_pct: numeric(form.processing_fee_pct),
+        min_ticket_size: numeric(form.min_ticket_size), max_ticket_size: numeric(form.max_ticket_size), min_tenure_months: numeric(form.min_tenure_months), max_tenure_months: numeric(form.max_tenure_months), notes: form.notes.trim() || undefined,
+      } });
+      onSaved();
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  }
+  return <Modal open onClose={onClose} title={lender ? "Edit platform lender" : "Add platform lender"} width="max-w-3xl" footer={<><button className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} onClick={save} disabled={busy}>{busy ? "Saving…" : "Save lender"}</button></>}>
+    {error && <ErrorBox message={error} />}
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Lender name *"><input className={inputCls} value={form.name} onChange={set("name")} /></Field>
+      <Field label="Short code *"><input className={inputCls} value={form.short_code} onChange={set("short_code")} /></Field>
+      <Field label="Lender type"><select className={inputCls} value={form.bank_type} onChange={set("bank_type")}><option>Bank</option><option>NBFC</option><option>HFC</option><option>Co-op</option><option>Fintech</option></select></Field>
+      <Field label="Website"><input className={inputCls} value={form.website} onChange={set("website")} placeholder="https://" /></Field>
+      <Field label="Payout percentage *"><input type="number" min="0.01" max="10" step="0.01" className={inputCls} value={form.payout_percentage} onChange={set("payout_percentage")} /></Field>
+      <Field label="Processing fee (%)"><input type="number" step="0.01" className={inputCls} value={form.processing_fee_pct} onChange={set("processing_fee_pct")} /></Field>
+      <Field label="Interest rate min (%)"><input type="number" step="0.01" className={inputCls} value={form.interest_rate_min} onChange={set("interest_rate_min")} /></Field>
+      <Field label="Interest rate max (%)"><input type="number" step="0.01" className={inputCls} value={form.interest_rate_max} onChange={set("interest_rate_max")} /></Field>
+      <Field label="Minimum ticket (₹)"><input type="number" className={inputCls} value={form.min_ticket_size} onChange={set("min_ticket_size")} /></Field>
+      <Field label="Maximum ticket (₹)"><input type="number" className={inputCls} value={form.max_ticket_size} onChange={set("max_ticket_size")} /></Field>
+      <Field label="Minimum tenure (months)"><input type="number" className={inputCls} value={form.min_tenure_months} onChange={set("min_tenure_months")} /></Field>
+      <Field label="Maximum tenure (months)"><input type="number" className={inputCls} value={form.max_tenure_months} onChange={set("max_tenure_months")} /></Field>
+      <div className="sm:col-span-2"><p className="mb-2 text-xs font-medium">Supported loan products</p><div className="flex flex-wrap gap-2">{LOAN_TYPES.map((product) => <label key={product} className="flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs"><input type="checkbox" checked={form.supported_products.includes(product)} onChange={() => toggleProduct(product)} />{product}</label>)}</div></div>
+      <Field label="Notes" className="sm:col-span-2"><textarea className={inputCls + " min-h-20 py-2"} value={form.notes} onChange={set("notes")} /></Field>
+    </div>
+    <p className="mt-3 text-[11px] text-muted-foreground">This shared directory is platform-wide. Platform SuperAdmins manage these entries.</p>
+  </Modal>;
+}
+
 function DealsModal({ lender, onClose }: { lender: Lender | null; onClose: () => void }) {
   const [stage, setStage] = useState("");
   const { data, loading, error } = useApi<LenderDeals>(lender ? `/lenders/${lender.id}/deals` : null, { stage, limit: 100 });
@@ -628,5 +793,91 @@ function DealsModal({ lender, onClose }: { lender: Lender | null; onClose: () =>
         </div>
       )}
     </Modal>
+  );
+}
+
+
+type CriteriaSettings = { defaults: Record<string, number | null>; overrides: Record<string, number> };
+
+function LoanCriteriaModal({ onClose }: { onClose: () => void }) {
+  const { products, loading, error } = useLoanProducts();
+  const [selected, setSelected] = useState("");
+  const key = selected || products[0]?.key;
+  return (
+    <Modal open onClose={onClose} title="Loan eligibility settings" width="max-w-2xl">
+      {error && <ErrorBox message={error} />}
+      {loading && <Loading />}
+      {key && <>
+        <Field label="Loan type">
+          <select className={inputCls} value={key} onChange={(event) => setSelected(event.target.value)}>
+            {products.map((product) => <option key={product.key} value={product.key}>{product.label}</option>)}
+          </select>
+        </Field>
+        <LoanCriteriaFields key={key} productKey={key} />
+      </>}
+    </Modal>
+  );
+}
+
+const CRITERIA_LABELS: Record<string, string> = {
+  min_amount: "Minimum amount (₹)", max_amount: "Maximum amount (₹)",
+  min_tenure: "Minimum tenure (months)", max_tenure: "Maximum tenure (months)",
+  min_age: "Minimum applicant age", max_age: "Maximum applicant age",
+  max_age_at_maturity: "Maximum age at maturity", min_income: "Minimum monthly income (₹)",
+  min_cibil: "Minimum CIBIL score", max_foir: "Maximum EMI-to-income ratio (%)",
+  min_experience_years: "Minimum salaried work experience (years)",
+  min_vintage_years: "Minimum years in business", min_turnover: "Minimum annual turnover (₹)",
+  max_ltv: "Maximum loan-to-value ratio (%)", min_coapp_income: "Minimum co-applicant income (₹)",
+  max_vehicle_age_years: "Maximum used-vehicle age (years)",
+};
+
+function LoanCriteriaFields({ productKey }: { productKey: string }) {
+  const path = `/loan-products/${productKey}/criteria-settings`;
+  const { data, loading, error } = useApi<CriteriaSettings>(path);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (data) setValues(Object.fromEntries(Object.entries(data.overrides).map(([key, value]) => [key, String(value)])));
+  }, [data]);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaveError("");
+    setSaved(false);
+    setSaving(true);
+    const overrides = Object.fromEntries(Object.entries(values)
+      .filter(([, value]) => value.trim() !== "")
+      .map(([key, value]) => [key, Number(value)]));
+    try {
+      await api(path, { method: "PUT", body: overrides });
+      setSaved(true);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) return <Loading />;
+  if (error || !data) return <ErrorBox message={error ?? "Eligibility settings are unavailable."} />;
+  return (
+    <form onSubmit={save} className="mt-4 space-y-3">
+      <p className="text-xs text-muted-foreground">Leave a field blank to use the default. Changes apply to this workspace.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {Object.entries(data.defaults).map(([key, value]) => (
+          <Field key={key} label={CRITERIA_LABELS[key] ?? label(key)}>
+            <input className={inputCls} type="number" min="0" step="any" value={values[key] ?? ""}
+              placeholder={value == null ? "Product limits" : String(value)} disabled={saving}
+              onChange={(event) => { setSaved(false); setValues({ ...values, [key]: event.target.value }); }} />
+          </Field>
+        ))}
+      </div>
+      {saveError && <ErrorBox message={saveError} />}
+      {saved && <p role="status" className="text-sm text-emerald-700">Eligibility settings saved.</p>}
+      <button className={btnPrimary} type="submit" disabled={saving}>{saving ? "Saving…" : "Save criteria"}</button>
+    </form>
   );
 }

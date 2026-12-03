@@ -3288,6 +3288,7 @@ type KpiData = {
   tasksToday: number;
   upcomingMeetings: number;
   applications: number;
+  approved: number;
   approvalRate: number;
   disbursed: number;
   commission: number;
@@ -3319,6 +3320,7 @@ type DashboardStatsResponse = {
   conversion_rate?: number;
   tasks_today?: number;
   applications?: number;
+  approved?: number;
   disbursed?: number;
   commission_earned?: number;
   commission?: number;
@@ -3363,8 +3365,9 @@ function extractArray<T = any>(response: any): T[] {
   return [];
 }
 
-function withParams(path: string, f: Filters) {
+function withParams(path: string, f: Filters, metric?: "loans") {
   const p = new URLSearchParams();
+  if (metric) p.set("metric", metric);
   if (f.days) p.set("days", f.days);
   if (f.country && f.country !== "all") p.set("country", f.country);
   if (f.loanType && f.loanType !== "all") p.set("loan_type", f.loanType);
@@ -3377,12 +3380,13 @@ function withParams(path: string, f: Filters) {
 ========================================================= */
 
 async function fetchKpis(f: Filters): Promise<KpiData> {
-  const data = await apiFetch<DashboardStatsResponse>(withParams("/api/v1/dashboard/stats", f));
+  const data = await apiFetch<DashboardStatsResponse>(withParams("/api/v1/dashboard/stats", f, "loans"));
   const won = numberValue(data.won);
   const openDeals = numberValue(data.open_deals);
   const lost = numberValue(data.lost);
   const conversionRate = numberValue(data.conversion_rate);
-  const applications = data.applications !== undefined ? numberValue(data.applications) : openDeals + won + lost;
+  const applications = numberValue(data.applications);
+  const approved = numberValue(data.approved);
 
   return {
     totalLeads: numberValue(data.total_leads),
@@ -3397,8 +3401,9 @@ async function fetchKpis(f: Filters): Promise<KpiData> {
     tasksToday: numberValue(data.tasks_today),
     upcomingMeetings: 0,
     applications,
-    approvalRate: applications > 0 ? (won / applications) * 100 : conversionRate,
-    disbursed: data.disbursed !== undefined ? numberValue(data.disbursed) : numberValue(data.revenue),
+    approved,
+    approvalRate: applications > 0 ? (approved / applications) * 100 : 0,
+    disbursed: numberValue(data.disbursed),
     commission: numberValue(data.commission_earned ?? data.commission),
     leadsChange: optNumber(data.leads_change),
     applicationsChange: optNumber(data.applications_change),
@@ -3409,7 +3414,7 @@ async function fetchKpis(f: Filters): Promise<KpiData> {
 }
 
 async function fetchMonthlyRevenue(f: Filters): Promise<RevenueItem[]> {
-  const response = await apiFetch<any>(withParams("/api/v1/dashboard/revenue-chart", f));
+  const response = await apiFetch<any>(withParams("/api/v1/dashboard/revenue-chart", f, "loans"));
   const rows = extractArray<any>(response);
   return rows.map((item, index) => ({
     label: stringValue(item.label ?? item.month ?? item.month_name ?? item.period ?? item.name, `Month ${index + 1}`),
@@ -3640,7 +3645,7 @@ type KpiSpec = { id: string; title: string; get: (k: KpiData | undefined, m: Mon
 const KPI_WIDGETS: KpiSpec[] = [
   { id: "totalLeads", title: "Total Leads", get: (k) => String(k?.totalLeads ?? 0), change: (k) => k?.leadsChange, icon: Users, tone: "blue", to: "/leads" },
   { id: "applications", title: "Applications", get: (k) => String(k?.applications ?? 0), change: (k) => k?.applicationsChange, icon: FileText, tone: "cyan", to: "/pipeline" },
-  { id: "approved", title: "Approved", get: (k) => String(k?.won ?? 0), hint: (k) => `Approval Rate: ${(k?.approvalRate ?? 0).toFixed(1)}%`, change: (k) => k?.approvedChange, icon: CheckCircle2, tone: "green", to: "/leads", search: { status: "won" } },
+  { id: "approved", title: "Approved", get: (k) => String(k?.approved ?? 0), hint: (k) => `Approval Rate: ${(k?.approvalRate ?? 0).toFixed(1)}%`, change: (k) => k?.approvedChange, icon: CheckCircle2, tone: "green", to: "/fintech/applications" },
   { id: "disbursed", title: "Disbursed", get: (k, m) => m.compact(k?.disbursed ?? 0), change: (k) => k?.disbursedChange, icon: Coins, tone: "orange", solid: true },
   { id: "commission", title: "Commission Earned", get: (k, m) => m.format(k?.commission ?? 0), change: (k) => k?.commissionChange, icon: Award, tone: "purple" },
 ];
@@ -3884,7 +3889,7 @@ function Dashboard() {
 
   const insights = [
     { icon: TrendingUp, tone: "blue" as Tone, title: `${kpi?.qualified ?? 0} qualified leads`, sub: "Ready to move into applications.", to: "/leads", search: { status: "qualified" } as Record<string, string> },
-    { icon: Target, tone: "purple" as Tone, title: `Approval rate ${(kpi?.approvalRate ?? 0).toFixed(1)}%`, sub: `${kpi?.won ?? 0} approved out of ${kpi?.applications ?? 0} applications.`, to: "/pipeline", search: undefined },
+    { icon: Target, tone: "purple" as Tone, title: `Approval rate ${(kpi?.approvalRate ?? 0).toFixed(1)}%`, sub: `${kpi?.approved ?? 0} approved out of ${kpi?.applications ?? 0} applications.`, to: "/pipeline", search: undefined },
     { icon: Lightbulb, tone: "amber" as Tone, title: bestSlice ? `Best performing: ${formatStage(bestSlice.name)}` : "Best performing product", sub: bestSlice ? `Leading with ${donutTotal > 0 ? ((bestSlice.value / donutTotal) * 100).toFixed(1) : "0.0"}% of ${useLoanTypes ? "disbursements" : "leads"}.` : "Not enough data yet.", to: "/leads", search: undefined },
   ];
 

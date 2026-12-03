@@ -1146,3 +1146,84 @@ export function calcEmi(principal: number, annualRate: number, months: number): 
 
 // ⭐ PAN Regex
 export const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+
+// ───────── Banxx / CreditLinks Personal Loan integration ─────────
+export interface BanxxOffer {
+  id: number;
+  provider_lender_id: number;
+  lender_name: string;
+  lender_logo?: string | null;
+  offer_amount_up_to?: string | null;
+  offer_tenure?: string | null;
+  offer_interest_rate?: string | null;
+  offer_processing_fees?: string | null;
+  kfs_url?: string | null;
+  disbursed_date?: string | null;
+  disbursed_amount?: string | null;
+  rejection_reason?: string | null;
+  status?: string | null;
+  offer_link?: string | null;
+  is_unmatched: boolean;
+  fetched_at?: string | null;
+}
+
+export interface BanxxPersonalLoanPayload {
+  pincode: string;
+  employment_status: 1 | 2;
+  consent_date: string;
+  consent_ip: string;
+  wait_for_all_offers: 0 | 1 | 2;
+  employer_name?: string;
+  office_pincode?: string;
+  business_registration_type?: number;
+  residence_type?: number;
+  business_entity_type?: number;
+  business_current_turnover?: number;
+  business_years?: number;
+  business_account?: number;
+  credit_score_class?: number;
+  gl_intent?: number;
+}
+
+export interface BanxxOffersResponse {
+  mapping_id: number;
+  provider_lead_id: string;
+  offers: BanxxOffer[];
+  offers_count?: number;
+}
+
+export interface BanxxSubmitResponse {
+  mapping_id: number;
+  provider_lead_id: string;
+  message: string;
+  offers?: BanxxOffer[];
+}
+
+export interface BanxxSummaryResponse {
+  provider_lead_id: string;
+  offers_total?: number | null;
+  min_mpr?: number | string | null;
+  max_mpr?: number | string | null;
+  redirection_url?: string | null;
+}
+
+export const submitBanxxPersonalLoan = (loanId: number, body: BanxxPersonalLoanPayload) =>
+  api<BanxxSubmitResponse>(`/loans/${loanId}/banxx/personal/submit`, { method: "POST", body });
+
+export const getBanxxPersonalLoanOffers = (loanId: number) =>
+  api<BanxxOffersResponse>(`/loans/${loanId}/banxx/personal/offers`);
+
+export const refreshBanxxPersonalLoanOffers = (loanId: number) =>
+  api<BanxxOffersResponse>(`/loans/${loanId}/banxx/personal/offers/refresh`, { method: "POST" });
+
+export const refreshBanxxPersonalLoanSummary = (loanId: number) =>
+  api<BanxxSummaryResponse>(`/loans/${loanId}/banxx/personal/summary/refresh`, { method: "POST" });
+
+
+export interface PlatformLender {
+  id: number; name: string; short_code: string; bank_type: string; logo_url?: string | null; website?: string | null;
+  supported_products: string[]; min_ticket_size?: number | null; max_ticket_size?: number | null;
+  min_tenure_months?: number | null; max_tenure_months?: number | null; interest_rate_min?: number | null;
+  interest_rate_max?: number | null; processing_fee_pct?: number | null; payout_percentage: number;
+  payout_cycle: string; is_active: boolean; notes?: string | null;
+}

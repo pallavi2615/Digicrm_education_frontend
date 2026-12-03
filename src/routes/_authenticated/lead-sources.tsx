@@ -630,6 +630,15 @@ interface Conversion {
   industry_group: string | null; stage: string; status: string; revenue: number; occurred_at: string;
 }
 
+interface SourcePerformance {
+  channel_id: string | null;
+  source: string | null;
+  industry_group: string | null;
+  status: string;
+  leads: number;
+  revenue: number;
+}
+
 const PANEL = "rounded-2xl border border-slate-200/70 bg-card shadow-sm dark:border-slate-800";
 
 type Tone = "blue" | "green" | "orange" | "purple";
@@ -732,42 +741,61 @@ function LeadSourcesPage() {
     [conversions, unrestricted, groups],
   );
 
+  const { data: performance = [], isError: performanceError, isLoading: performanceLoading } = useQuery({
+    queryKey: ["lead-source-performance"],
+    queryFn: () => apiFetch<SourcePerformance[]>("/api/v1/lead-sources/performance"),
+  });
+
+  const visiblePerformance = useMemo(
+    () => performance.filter((row) => unrestricted || !row.industry_group || groups.includes(row.industry_group)),
+    [performance, unrestricted, groups],
+  );
+
   const perChannel = useMemo(() => {
-    return channels.map((ch) => {
-      const rows = visible.filter((c) => c.channel_id === ch.id);
-      const won = rows.filter((r) => r.status === "won");
-      const revenue = won.reduce((s, r) => s + Number(r.revenue || 0), 0);
-      return {
-        channel: ch,
-        leads: rows.length,
-        won: won.length,
-        lost: rows.filter((r) => r.status === "lost").length,
-        rate: rows.length ? (won.length / rows.length) * 100 : 0,
-        revenue,
-      };
-    });
-  }, [channels, visible]);
+    const records = new Map(channels.map((channel) => [
+      channel.id, { channel, leads: 0, won: 0, revenue: 0, rate: 0 },
+    ]));
+    for (const row of visiblePerformance) {
+      const source = row.source ?? "unknown";
+      const id = row.channel_id ?? `source:${source}`;
+      let record = records.get(id);
+      if (!record) {
+        if (row.channel_id) continue;
+        const name = source.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+        record = {
+          channel: { id, name, slug: source, kind: "lead source", default_group_slug: null,
+            default_pack_slug: null, monthly_cost: null, is_active: true },
+          leads: 0, won: 0, revenue: 0, rate: 0,
+        };
+        records.set(id, record);
+      }
+      record.leads += row.leads;
+      if (row.status === "won") record.won += row.leads;
+      record.revenue += row.revenue;
+      record.rate = (record.won / record.leads) * 100;
+    }
+    return [...records.values()].sort((a, b) => b.leads - a.leads || a.channel.name.localeCompare(b.channel.name));
+  }, [channels, visiblePerformance]);
 
   const stageBreakdown = useMemo(() => {
     const map = new Map<string, { count: number; revenue: number }>();
-    for (const c of visible) {
-      const cur = map.get(c.stage) ?? { count: 0, revenue: 0 };
-      cur.count += 1;
-      cur.revenue += Number(c.revenue || 0);
-      map.set(c.stage, cur);
+    for (const row of visiblePerformance) {
+      const current = map.get(row.status) ?? { count: 0, revenue: 0 };
+      current.count += row.leads;
+      current.revenue += row.revenue;
+      map.set(row.status, current);
     }
     return [...map.entries()].sort((a, b) => b[1].count - a[1].count);
-  }, [visible]);
+  }, [visiblePerformance]);
 
   const totals = useMemo(() => {
-    const won = visible.filter((c) => c.status === "won");
-    return {
-      leads: visible.length,
-      won: won.length,
-      revenue: won.reduce((s, r) => s + Number(r.revenue || 0), 0),
-      rate: visible.length ? (won.length / visible.length) * 100 : 0,
-    };
-  }, [visible]);
+    const counts = visiblePerformance.reduce((result, row) => ({
+      leads: result.leads + row.leads,
+      won: result.won + (row.status === "won" ? row.leads : 0),
+      revenue: result.revenue + row.revenue,
+    }), { leads: 0, won: 0, revenue: 0 });
+    return { ...counts, rate: counts.leads ? (counts.won / counts.leads) * 100 : 0 };
+  }, [visiblePerformance]);
 
   return (
     <div className="space-y-6">
@@ -785,7 +813,7 @@ function LeadSourcesPage() {
               </span>
             </div>
             <p className="text-muted-foreground text-sm mt-0.5 max-w-2xl">
-              Every inbound lead from Google Sheets, Meta Lead Ads or Zapier, tracked to its channel, campaign, stage and revenue.
+              Track CRM leads by acquisition channel or recorded lead source.
             </p>
           </div>
         </div>
@@ -794,7 +822,7 @@ function LeadSourcesPage() {
 
       {/* ================= KPI CARDS ================= */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi icon={Radio} label="Tracked leads" value={String(totals.leads)} tone="blue" />
+        <Kpi icon={Radio} label="Total leads" value={String(totals.leads)} tone="blue" />
         <Kpi icon={Target} label="Converted" value={String(totals.won)} tone="green" solid />
         <Kpi icon={TrendingUp} label="Conversion rate" value={`${totals.rate.toFixed(1)}%`} tone="purple" solid />
         <Kpi icon={IndianRupee} label="Attributed revenue" value={money(totals.revenue)} tone="orange" />
@@ -835,10 +863,15 @@ function LeadSourcesPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {perChannel.length === 0 && (
+                    {(performanceError || performanceLoading) && (
+                      <TableRow><TableCell colSpan={8} className="text-center py-6">
+                        {performanceError ? "Lead source performance could not be loaded." : "Loading lead source performance…"}
+                      </TableCell></TableRow>
+                    )}
+                    {!performanceError && !performanceLoading && perChannel.length === 0 && (
                       <TableRow><TableCell colSpan={8} className="text-muted-foreground text-center py-12">No channels yet.</TableCell></TableRow>
                     )}
-                    {perChannel.map((r) => (
+                    {!performanceError && !performanceLoading && perChannel.map((r) => (
                       <TableRow key={r.channel.id} className={ROW}>
                         <TableCell className="font-medium text-slate-800 dark:text-white">{r.channel.name}</TableCell>
                         <TableCell>
@@ -857,7 +890,7 @@ function LeadSourcesPage() {
                           </span>
                         </TableCell>
                         <TableCell className="text-right font-semibold text-slate-800 dark:text-white">{money(r.revenue)}</TableCell>
-                        <TableCell className="text-right text-muted-foreground">{money(Number(r.channel.monthly_cost ?? 0))}</TableCell>
+                        <TableCell className="text-right text-muted-foreground">{r.channel.kind === "lead source" ? "—" : money(Number(r.channel.monthly_cost ?? 0))}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
