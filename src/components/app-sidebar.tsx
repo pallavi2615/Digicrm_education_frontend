@@ -482,7 +482,7 @@ export function AppSidebar() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   // Added: get current user's role
-  const { isSuperAdmin } = useAuth();
+  const { isSuperAdmin, isAdmin } = useAuth();
 
   const [groups, setGroups] = useState<NavGroup[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -619,6 +619,45 @@ export function AppSidebar() {
     ],
   };
 
+  // Added: Student form builder for Super Admin only
+  const studentAdminGroup: NavGroup = {
+    key: "student_admin",
+    label: "Students",
+    icon: "GraduationCap",
+    items: [
+      {
+        key: "student_form_builder",
+        title: "Student Forms",
+        icon: "ClipboardList",
+        url: "/settings-student-forms",
+        parent_key: "student_admin",
+        category: "students",
+        sort_order: 1,
+        children: [],
+      },
+    ],
+  };
+
+  // Modules: super admin manages the global catalog, tenant admin activates modules + orders menu
+  const moduleAdminGroup: NavGroup = {
+    key: "module_admin",
+    label: "Modules",
+    icon: "Boxes",
+    items: [
+      {
+        key: "module_manager",
+        title: "Modules",
+        icon: "Boxes",
+        url: "/settings-modules",
+        parent_key: "module_admin",
+        category: "modules",
+        sort_order: 1,
+        children: [],
+      },
+    ],
+  };
+
+
   return (
     <Sidebar
       collapsible="icon"
@@ -653,7 +692,7 @@ export function AppSidebar() {
             <Loader2 className="h-4 w-4 animate-spin" />
             Loading menu...
           </div>
-        ) : (groups || []).length === 0 && !isSuperAdmin ? (
+        ) : (groups || []).length === 0 && !isSuperAdmin && !isAdmin ? (
           <div className="p-4 text-sm text-slate-400">No modules found</div>
         ) : (
           <>
@@ -686,6 +725,34 @@ export function AppSidebar() {
                 <SidebarGroupContent>
                   <SidebarMenu className="gap-0.5">
                     {cmsGroup.items.map((item) => renderModule(item, 0))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            )}
+
+            {isSuperAdmin && (
+              <SidebarGroup className="py-1.5">
+                <div className="px-3 py-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <LucideIcons.GraduationCap className="h-3 w-3" />
+                  Students
+                </div>
+                <SidebarGroupContent>
+                  <SidebarMenu className="gap-0.5">
+                    {studentAdminGroup.items.map((item) => renderModule(item, 0))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            )}
+
+            {isAdmin && (
+              <SidebarGroup className="py-1.5">
+                <div className="px-3 py-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <LucideIcons.Boxes className="h-3 w-3" />
+                  Modules
+                </div>
+                <SidebarGroupContent>
+                  <SidebarMenu className="gap-0.5">
+                    {moduleAdminGroup.items.map((item) => renderModule(item, 0))}
                   </SidebarMenu>
                 </SidebarGroupContent>
               </SidebarGroup>

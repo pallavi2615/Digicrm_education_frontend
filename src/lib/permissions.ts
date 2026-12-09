@@ -67,6 +67,7 @@ export const MODULES: ModuleDef[] = [
   { key: "landing-conversions", label: "Conversions", panel: "Administration", route: "/landing-conversions", description: "View → submit → qualified funnel with CSV exports.", perms: p(ALL, ALL, NONE, NONE) },
   { key: "affiliates", label: "Affiliates", panel: "Administration", route: "/affiliates", description: "Partner approvals, referral codes and commission tracking.", perms: p(ALL, ALL, NONE, NONE) },
   { key: "settings-tenants", label: "Tenants & White Label", panel: "Administration", route: "/settings-tenants", description: "Tenant branding, custom domains, plans and generated landing pages.", perms: p(ALL, ALL, NONE, NONE) },
+  { key: "settings-modules", label: "Modules", panel: "Administration", route: "/settings-modules", description: "Super admin manages the module catalog; tenant admins activate modules and set menu order.", perms: p(ALL, ALL, NONE, NONE) },
   { key: "user-roles", label: "User Roles", panel: "Administration", route: "/settings", description: "Assign workspace roles. Admins may only manage junior roles.", perms: p(ALL, ["view", "edit"], NONE, NONE) },
 
   // Platform
@@ -110,4 +111,3 @@ export function diffRolePermissions(from: AppRole | null, to: AppRole | null): P
   }
   return out;
 }
-

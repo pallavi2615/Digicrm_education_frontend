@@ -200,8 +200,8 @@
 
 import axios, { AxiosError, type AxiosRequestConfig, type Method } from "axios";
 
-const API_URL = "https://api.digicrmai.com/".replace(/\/+$/, "");
-// const API_URL = "http://192.168.0.112:8000/".replace(/\/+$/, "");
+// const API_URL = "https://api.digicrmai.com/".replace(/\/+$/, "");
+const API_URL = "http://192.168.0.103:8000/".replace(/\/+$/, "");
 let refreshPromise: Promise<string | null> | null = null;
 
 const AUTH_ENDPOINTS = [
@@ -221,13 +221,25 @@ function extractErrorMessage(data: unknown, status: number): string {
     const error = data as Record<string, any>;
     if (typeof error.detail === "string") return error.detail;
     if (Array.isArray(error.detail)) {
-      return error.detail.map((item: any) => typeof item === "string" ? item : item?.msg || item?.message || "Invalid input").filter(Boolean).join(", ");
+      return error.detail.map((item: any) => {
+        if (typeof item === "string") return item;
+        const msg = item?.msg || item?.message || "Invalid input";
+        // FastAPI/pydantic: loc = ["body", "options"] -> "options: Input should be a valid list"
+        const where = Array.isArray(item?.loc) ? item.loc.filter((p: unknown) => p !== "body" && p !== "query").join(".") : "";
+        return where ? `${where}: ${msg}` : msg;
+      }).filter(Boolean).join(", ");
     }
-    if (typeof error.detail?.message === "string") {
-      const blockers = Array.isArray(error.detail.blockers)
-        ? error.detail.blockers.map((blocker: { message?: string }) => blocker.message).filter(Boolean)
+    if (error.detail && typeof error.detail === "object") {
+      // Object details used by the student-forms and tenant-modules routers:
+      // { message, fields | missing_dependencies | modules | blockers } or { validation_errors: [...] }
+      const d = error.detail as Record<string, any>;
+      const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+      const blockers = Array.isArray(d.blockers)
+        ? d.blockers.map((blocker: { message?: string }) => blocker.message).filter(Boolean)
         : [];
-      return [error.detail.message, ...blockers].join(". ");
+      const items = [...strings(d.validation_errors), ...strings(d.fields), ...strings(d.missing_dependencies), ...strings(d.modules)];
+      if (typeof d.message === "string") return items.length ? `${d.message}: ${items.join(", ")}` : [d.message, ...blockers].join(". ");
+      if (items.length) return items.join(". ");
     }
     if (typeof error.message === "string") return error.message;
     if (typeof error.msg === "string") return error.msg;

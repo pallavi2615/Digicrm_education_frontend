@@ -3250,6 +3250,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 
 import { useRealtimeTable } from "@/lib/use-realtime-table";
+import { useAuth } from "@/hooks/use-auth";
 import { useCurrency } from "@/hooks/use-currency";
 
 import {
@@ -3380,7 +3381,7 @@ function withParams(path: string, f: Filters, metric?: "loans") {
 ========================================================= */
 
 async function fetchKpis(f: Filters): Promise<KpiData> {
-  const data = await apiFetch<DashboardStatsResponse>(withParams("/api/v1/dashboard/stats", f, "loans"));
+  const data = await apiFetch<DashboardStatsResponse>(withParams("/api/v1/dashboard/industry/fintech", f));
   const won = numberValue(data.won);
   const openDeals = numberValue(data.open_deals);
   const lost = numberValue(data.lost);
@@ -3729,7 +3730,142 @@ function storeLayout(order: string[], hidden: string[]) {
    MAIN DASHBOARD COMPONENT
 ========================================================= */
 
+type DashboardWorkspace = {
+  tenant_id: number | null;
+  industry: string | null;
+  launched: boolean;
+};
+
+type EducationDashboardData = {
+  enquiries: number;
+  active_courses: number;
+  active_branches: number;
+  active_batches: number;
+  pipeline: { stage: string; count: number }[];
+};
+
 function Dashboard() {
+  const { user, loading } = useAuth();
+  const workspace = useQuery({
+    queryKey: ["dashboard-workspace", user?.id, user?.tenant_id],
+    queryFn: () => apiFetch<DashboardWorkspace>("/api/v1/dashboard/workspace"),
+    enabled: !!user,
+  });
+
+  if (loading || workspace.isLoading) {
+    return <p role="status" className="p-8 text-muted-foreground">Loading workspace…</p>;
+  }
+  if (!user || workspace.isError || !workspace.data) {
+    return <p role="alert" className="p-8 text-destructive">Could not load your workspace.</p>;
+  }
+
+  const { tenant_id: tenantId, industry, launched } = workspace.data;
+  if (!launched) {
+    return (
+      <Card className="mx-auto mt-12 max-w-xl">
+        <CardHeader><CardTitle>Your CRM hasn’t been launched yet</CardTitle></CardHeader>
+        <CardContent>Please contact your SuperAdmin to launch your CRM.</CardContent>
+      </Card>
+    );
+  }
+  if (industry === "fintech" && tenantId !== null) {
+    return <FintechDashboard key={tenantId} tenantId={tenantId} userId={user.id} />;
+  }
+  if (industry === "education" && tenantId !== null) {
+    return <EducationDashboard key={tenantId} tenantId={tenantId} userId={user.id} />;
+  }
+  return <GeneralDashboard tenantId={tenantId} userId={user.id} />;
+}
+
+function EducationDashboard({ tenantId, userId }: { tenantId: number; userId: string | number }) {
+  const [days, setDays] = useState(30);
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["dashboard-education", tenantId, userId, days],
+    queryFn: () => apiFetch<EducationDashboardData>(`/api/v1/dashboard/industry/education?days=${days}`),
+  });
+  useRealtimeTable("leads", [["dashboard-education", tenantId, userId]]);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Education dashboard</h1>
+          <p className="text-sm text-muted-foreground">Track enquiries, courses, branches, and batches.</p>
+        </div>
+        <label className="grid gap-1 text-sm">
+          Enquiry date range
+          <select className="rounded-lg border bg-background px-3 py-2" value={days} onChange={(event) => setDays(Number(event.target.value))}>
+            <option value={7}>Last 7 days</option>
+            <option value={30}>Last 30 days</option>
+            <option value={90}>Last 90 days</option>
+          </select>
+        </label>
+      </div>
+      {isLoading && <p role="status" className="text-muted-foreground">Loading education metrics…</p>}
+      {isError && <p role="alert" className="text-destructive">Could not load education metrics.</p>}
+      {data && (
+        <>
+          <WorkspaceMetrics items={[
+            ["Enquiries", data.enquiries],
+            ["Active courses", data.active_courses],
+            ["Active branches", data.active_branches],
+            ["Active batches", data.active_batches],
+          ]} />
+          <Card>
+            <CardHeader><CardTitle>Enquiry pipeline</CardTitle></CardHeader>
+            <CardContent>
+              {data.pipeline.length ? (
+                <dl className="divide-y">
+                  {data.pipeline.map(({ stage, count }) => (
+                    <div key={stage} className="flex justify-between py-2">
+                      <dt className="capitalize">{stage.replace(/[_-]/g, " ")}</dt>
+                      <dd className="tabular-nums">{count.toLocaleString()}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : <p className="text-sm text-muted-foreground">No enquiries in this date range.</p>}
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
+
+function GeneralDashboard({ tenantId, userId }: { tenantId: number | null; userId: string | number }) {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["dashboard-general", tenantId, userId],
+    queryFn: () => apiFetch<{ total_leads: number; open_deals: number; won: number; tasks_today: number }>("/api/v1/dashboard/stats"),
+  });
+  useRealtimeTable("leads", [["dashboard-general", tenantId, userId]]);
+  useRealtimeTable("tasks", [["dashboard-general", tenantId, userId]]);
+  return (
+    <div className="space-y-5">
+      <h1 className="text-2xl font-semibold">CRM dashboard</h1>
+      {isLoading && <p role="status" className="text-muted-foreground">Loading dashboard…</p>}
+      {isError && <p role="alert" className="text-destructive">Could not load dashboard metrics.</p>}
+      {data && <WorkspaceMetrics items={[
+        ["Total leads", data.total_leads], ["Open deals", data.open_deals],
+        ["Won leads", data.won], ["Tasks today", data.tasks_today],
+      ]} />}
+    </div>
+  );
+}
+
+function WorkspaceMetrics({ items }: { items: [string, number][] }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {items.map(([title, value]) => (
+        <Card key={title}>
+          <CardHeader><CardTitle className="text-sm text-muted-foreground">{title}</CardTitle></CardHeader>
+          <CardContent className="text-2xl font-semibold tabular-nums">{value.toLocaleString()}</CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function FintechDashboard({ tenantId, userId }: { tenantId: number; userId: string | number }) {
   const [editing, setEditing] = useState(false);
   const [order, setOrder] = useState<string[]>(KPI_WIDGETS.map((w) => w.id));
   const [hidden, setHidden] = useState<string[]>([]);
@@ -3745,7 +3881,7 @@ function Dashboard() {
   /* ---------------- TENANT SETTINGS (Country fetch) ---------------- */
 
   const { data: tenantData, isLoading: tenantLoading } = useQuery({
-    queryKey: ["tenant-me"],
+    queryKey: ["tenant-me", tenantId, userId],
     queryFn: () => apiFetch<any>("/api/v1/tenant/me"),
   });
 
@@ -3769,58 +3905,58 @@ function Dashboard() {
 
   // ⭐ Dashboard queries ab tenantLoading ke baad hi chalengi
   const { data: kpi, isError: kpiError } = useQuery({
-    queryKey: ["dashboard-stats", filters],
+    queryKey: ["dashboard-stats", tenantId, userId, filters],
     queryFn: () => fetchKpis(filters),
     enabled: !tenantLoading,
   });
 
   const { data: monthly = [], isLoading: monthlyLoading } = useQuery({
-    queryKey: ["dashboard-revenue", filters],
+    queryKey: ["dashboard-revenue", tenantId, userId, filters],
     queryFn: () => fetchMonthlyRevenue(filters),
     enabled: !tenantLoading,
   });
 
   const { data: sources = [], isLoading: sourcesLoading } = useQuery({
-    queryKey: ["dashboard-lead-sources", filters],
+    queryKey: ["dashboard-lead-sources", tenantId, userId, filters],
     queryFn: () => fetchSources(filters),
     enabled: !tenantLoading,
   });
 
   const { data: funnel = [], isLoading: funnelLoading } = useQuery({
-    queryKey: ["dashboard-funnel", filters],
+    queryKey: ["dashboard-funnel", tenantId, userId, filters],
     queryFn: () => fetchFunnel(filters),
     enabled: !tenantLoading,
   });
 
   const { data: performers = [], isLoading: performersLoading } = useQuery({
-    queryKey: ["dashboard-top-performers", filters],
+    queryKey: ["dashboard-top-performers", tenantId, userId, filters],
     queryFn: () => fetchTopPerformers(filters),
     enabled: !tenantLoading,
   });
 
   const { data: lenders = [], isLoading: lendersLoading } = useQuery({
-    queryKey: ["dashboard-top-lenders", filters],
+    queryKey: ["dashboard-top-lenders", tenantId, userId, filters],
     queryFn: () => fetchLenders(filters),
     retry: false,
     enabled: !tenantLoading,
   });
 
   const { data: loanTypes = [], isLoading: loanTypesLoading } = useQuery({
-    queryKey: ["dashboard-loan-types", filters],
+    queryKey: ["dashboard-loan-types", tenantId, userId, filters],
     queryFn: () => fetchLoanTypes(filters),
     retry: false,
     enabled: !tenantLoading,
   });
 
   const { data: applications = [], isLoading: applicationsLoading } = useQuery({
-    queryKey: ["dashboard-recent-applications", filters],
+    queryKey: ["dashboard-recent-applications", tenantId, userId, filters],
     queryFn: () => fetchRecentApplications(filters),
     retry: false,
     enabled: !tenantLoading,
   });
 
   const { data: tasks = [], isLoading: tasksLoading } = useQuery({
-    queryKey: ["dashboard-tasks", filters],
+    queryKey: ["dashboard-tasks", tenantId, userId, filters],
     queryFn: () => fetchTasks(filters),
     retry: false,
     enabled: !tenantLoading,
