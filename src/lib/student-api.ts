@@ -1,7 +1,7 @@
 // src/lib/student-api.ts
 // Student Management data layer — mirrors the FastAPI router in student_management_routes (prefix /api/v1/student).
 // Every function below maps 1:1 to a backend endpoint. The old in-memory mock data was removed: the backend is the source of truth.
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiUpload } from "@/lib/api";
 
 const BASE = "/api/v1/student";
 
@@ -171,6 +171,25 @@ export type NewStudent = {
 };
 export type CreatedStudent = Student & { temporary_password?: string };
 
+/** POST /student-import/students/csv — response of the CSV importer */
+export type CsvImportResult = {
+  success: boolean;
+  message: string;
+  total_rows: number;
+  students_created: number;
+  existing_students_updated: number;
+  skipped: number;
+  errors: { row: number; email: string | null; error: string }[];
+};
+/** Columns the importer requires (header names are matched exactly, after trimming). */
+export const STUDENT_CSV_COLUMNS = [
+  "Name", "Mobile", "Email", "City", "State", "Course", "Branch", "Exam", "Rank", "Budget",
+  "Delivery mode", "Hostel required", "Colleges", "Message", "Created",
+] as const;
+export const STUDENT_CSV_TEMPLATE =
+  `${STUDENT_CSV_COLUMNS.join(",")}\n` +
+  `Aarav Sharma,9876543210,aarav@example.com,Noida,Uttar Pradesh,B.Tech,CSE,JEE Main,12500,500000,Regular,Yes,"IIIT Delhi; NSUT",Interested in CSE,2026-01-15\n`;
+
 // Allowed application transitions — same table as APP_FLOW in the backend.
 export const APP_FLOW: Record<AppStatus, AppStatus[]> = {
   submitted: ["docs_pending", "under_review", "rejected"],
@@ -234,6 +253,13 @@ export const studentApi = {
   updateStudent: (id: number, p: Body) => apiFetch<{ message: string; student: Student }>(`${BASE}/students/${id}`, json(p, "PATCH")),
   setAcademics: (id: number, p: { qualifications: Qualification[]; entrance_exams: Exam[] }) => apiFetch(`${BASE}/students/${id}/academics`, json(p, "PUT")),
   dropStudent: (id: number, reason: string) => apiFetch(`${BASE}/students/${id}/drop`, json({ reason })),
+
+  /** Bulk-create / update students from a CSV. Existing emails are updated (no duplicates); new ones become leads. */
+  importStudentsCsv: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return apiUpload<CsvImportResult>("/api/v1/student-import/students/csv", fd);
+  },
 
   // ── Counselling ──
   listSessions: (p: { status?: SessionStatus | ""; counsellor?: string; mode?: SessionMode | ""; student_id?: number; search?: string; date_from?: string; date_to?: string; limit?: number; offset?: number } = {}) =>

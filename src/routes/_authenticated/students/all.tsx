@@ -1,10 +1,11 @@
 // All Students — server-side filters/search/pagination (GET /students) + dashboard cards (GET /overview).
 import { useState } from "react";
 import { defineRoute, Link, useNavigate } from "@/lib/router-compat";
-import { Search, UserPlus, Users, GraduationCap, IndianRupee, Wallet, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, UserPlus, Upload, Users, GraduationCap, IndianRupee, Wallet, ChevronLeft, ChevronRight } from "lucide-react";
 import { PageHeader, Card, StatCard, Tabs, Loading, Empty, ErrorBox, inputCls, btnPrimary, btnGhost, th, td } from "@/components/fintech/ui";
 import { StudentPage, Avatar, StudentStageBadge, FeeBar, useLoad, useDebounced } from "@/components/student/ui";
 import { AddStudentDialog } from "@/components/student/add-student-dialog";
+import { StudentCsvImportDialog } from "@/components/student/student-csv-import-dialog";
 import { studentApi, fmtCompact, fmtDate, COURSES, BRANCHES, COUNSELLORS, type Student, type StudentStage, type Overview } from "@/lib/student-api";
 
 export const Route = defineRoute("/_authenticated/students/all")({
@@ -28,6 +29,7 @@ function StudentsPage() {
   const [counsellor, setCounsellor] = useState("");
   const [page, setPage] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const search = useDebounced(q);
 
   const { data: ov, reload: reloadOv } = useLoad(() => studentApi.overview(), EMPTY_OVERVIEW);
@@ -53,7 +55,10 @@ function StudentsPage() {
       <PageHeader
         title="All Students"
         subtitle="Every lead, applicant and enrolled student in one place"
-        actions={<button type="button" className={btnPrimary} onClick={() => setAddOpen(true)}><UserPlus className="h-4 w-4" /> Add Student</button>}
+        actions={<>
+          <button type="button" className={btnGhost} onClick={() => setImportOpen(true)}><Upload className="h-4 w-4" /> Import CSV</button>
+          <button type="button" className={btnPrimary} onClick={() => setAddOpen(true)}><UserPlus className="h-4 w-4" /> Add Student</button>
+        </>}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -123,6 +128,7 @@ function StudentsPage() {
         )}
       </Card>
 
+      <StudentCsvImportDialog open={importOpen} onClose={() => setImportOpen(false)} onImported={() => { setPage(0); reload(); reloadOv(); }} />
       <AddStudentDialog open={addOpen} onClose={() => setAddOpen(false)} onRegistered={() => { reload(); reloadOv(); }} />
     </StudentPage>
   );
