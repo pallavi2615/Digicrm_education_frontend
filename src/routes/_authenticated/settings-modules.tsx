@@ -9,12 +9,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Boxes, Loader2, Plus, Pencil, AlertTriangle, Lock, CheckCircle2, ArrowUp, ArrowDown, Save, PowerOff } from "lucide-react";
+import { Boxes, Loader2, Plus, Pencil, AlertTriangle, CheckCircle2, ArrowUp, ArrowDown, Save, PowerOff, Users } from "lucide-react";
 import { toast } from "sonner";
 import {
   tenantModulesApi as api, MODULE_CATEGORIES,
-  type ModuleRow, type AvailableModule,
+  type ModuleRow, type AvailableModule, type RoleInfo, type RoleModule,
 } from "@/lib/tenant-modules.api";
 
 export const Route = defineRoute("/_authenticated/settings-modules")({
@@ -37,18 +38,47 @@ function ModulesAdmin() {
         <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><Boxes className="h-5 w-5" /></div>
         <div>
           <h1 className="text-2xl font-bold" style={{ fontFamily: "var(--font-display)" }}>Modules</h1>
-          <p className="text-sm text-muted-foreground">Manage the global module catalog and choose which modules your workspace uses.</p>
+          <p className="text-sm text-muted-foreground">Manage the module catalog, assign modules to roles, and choose which modules your workspace uses.</p>
         </div>
       </div>
 
       {/* Super admin: global catalog only. Tenant admin: activation + own menu order only. */}
-      {isSuperAdmin ? <CatalogTab /> : <WorkspaceTab />}
+      {isSuperAdmin ? <SuperAdminTabs /> : <TenantTabs />}
     </div>
   );
 }
 
+// ───────── Super admin: catalog + role-wise access ─────────
+function SuperAdminTabs() {
+  const [tab, setTab] = useState<"catalog" | "roles">("catalog");
+  const tabs = [
+    { key: "catalog" as const, label: "Module catalog", icon: Boxes },
+    { key: "roles" as const, label: "Role access", icon: Users },
+  ];
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-1 border-b">
+        {tabs.map((t) => (
+          <button key={t.key} onClick={() => setTab(t.key)}
+            className={`flex items-center gap-2 px-3 py-2 text-sm -mb-px border-b-2 transition-colors ${tab === t.key ? "border-primary text-primary font-medium" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+            <t.icon className="h-4 w-4" />{t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "catalog" ? <CatalogTab canAdd /> : <RoleAccessTab />}
+    </div>
+  );
+}
+
+// ───────── Tenant admin: workspace modules ─────────
+// Role-wise access is global now (platform admin only), so it is not shown here.
+function TenantTabs() {
+  return <WorkspaceTab />;
+}
+
 // ───────── Catalog (platform admin) ─────────
-function CatalogTab() {
+// canAdd mirrors the backend rule: POST /tenants/add-module is for super_admin only.
+function CatalogTab({ canAdd }: { canAdd: boolean }) {
   const [rows, setRows] = useState<ModuleRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -66,7 +96,7 @@ function CatalogTab() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">{rows.length} module(s) in the catalog</p>
-        <Button size="sm" onClick={() => setDlg({ module: null })}><Plus className="h-4 w-4 mr-1" />Add module</Button>
+        {canAdd && <Button size="sm" onClick={() => setDlg({ module: null })}><Plus className="h-4 w-4 mr-1" />Add module</Button>}
       </div>
 
       {loading && <Card className="p-10 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></Card>}
@@ -96,12 +126,12 @@ function CatalogTab() {
                 <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setDlg({ module: m })}><Pencil className="h-3.5 w-3.5" /></Button>
               </li>
             ))}
-            {rows.length === 0 && <li className="p-6 text-sm text-center text-muted-foreground">No modules yet. Add the first one.</li>}
+            {rows.length === 0 && <li className="p-6 text-sm text-center text-muted-foreground">{canAdd ? "No modules yet. Add the first one." : "No modules in the catalog."}</li>}
           </ul>
         </Card>
       )}
 
-      {dlg && <ModuleDialog module={dlg.module} all={rows} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); load(); }} />}
+      {dlg && (dlg.module || canAdd) && <ModuleDialog module={dlg.module} all={rows} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); load(); }} />}
     </div>
   );
 }
@@ -116,11 +146,25 @@ function ModuleDialog({ module, all, onClose, onSaved }: { module: ModuleRow | n
     is_core: module?.is_core ?? false, default_enabled: module?.default_enabled ?? false,
     is_active: module?.is_active ?? true, is_always_on: module?.is_always_on ?? false,
   });
+  // Add flow: the role is chosen FIRST; the new module is then saved against that role (global, all tenants).
+  const [roles, setRoles] = useState<RoleInfo[]>([]);
+  const [rolesLoading, setRolesLoading] = useState(!module);
+  const [role, setRole] = useState("");
+  useEffect(() => {
+    if (module) return;
+    api.listRoles()
+      .then((r) => setRoles(r.roles))
+      .catch((e) => setErr(errMsg(e)))
+      .finally(() => setRolesLoading(false));
+  }, [module]);
+  const { isSuperAdmin } = useAuth();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
 
   async function save() {
+    if (!module && !isSuperAdmin) return setErr("Only super admin can add modules");
+    if (!module && !role) return setErr("Select a role first");
     if (!module && f.key.trim().length < 2) return setErr("Key must be at least 2 characters");
     if (f.name.trim().length < 2) return setErr("Name must be at least 2 characters");
     const deps = f.dependencies.split(",").map((x) => x.trim()).filter(Boolean);
@@ -132,15 +176,22 @@ function ModuleDialog({ module, all, onClose, onSaved }: { module: ModuleRow | n
     };
     setBusy(true); setErr("");
     try {
-      if (module) await api.update(module.id, body); else await api.add({ key: f.key.trim(), ...body });
-      toast.success(module ? "Module updated" : "Module added");
+      if (module) {
+        await api.update(module.id, body);
+        toast.success("Module updated");
+      } else {
+        const res = await api.add({ key: f.key.trim(), ...body, role });
+        toast.success(res.assigned_role ? `Module added to ${res.assigned_role.label}` : "Module added", {
+          description: res.assigned_role ? "Users with this role will see it in their sidebar after the next page load." : undefined,
+        });
+      }
       onSaved();
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   }
 
   const toggles: { k: "is_active" | "is_core" | "default_enabled" | "is_always_on"; label: string; hint: string }[] = [
     { k: "is_active", label: "Active", hint: "Inactive modules are hidden from every tenant." },
-    { k: "is_always_on", label: "Always on", hint: "Enabled for every tenant automatically." },
+    { k: "is_always_on", label: "Always on", hint: "Informational label only. Tenants and roles can still switch it on/off." },
     { k: "is_core", label: "Core", hint: "Part of the base product." },
     { k: "default_enabled", label: "Enabled by default", hint: "Pre-selected for new tenants." },
   ];
@@ -151,6 +202,18 @@ function ModuleDialog({ module, all, onClose, onSaved }: { module: ModuleRow | n
         <DialogHeader><DialogTitle>{module ? `Edit ${module.name}` : "Add module"}</DialogTitle></DialogHeader>
         <div className="space-y-4">
           {err && <p className="text-sm text-destructive rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">{err}</p>}
+          {!module && (
+            <div className="space-y-1 rounded-lg border border-primary/30 bg-primary/5 p-3">
+              <Label>Step 1 · Select role</Label>
+              <select className={selectCls} value={role} disabled={rolesLoading} onChange={(e) => { setRole(e.target.value); setErr(""); }}>
+                <option value="">{rolesLoading ? "Loading roles…" : "Choose a role"}</option>
+                {roles.map((r) => <option key={r.name} value={r.name}>{r.label} ({r.name})</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground">This module (and anything it depends on) will be assigned to the selected role for every tenant.</p>
+            </div>
+          )}
+          <div className={`space-y-4 ${!module && !role ? "opacity-50 pointer-events-none select-none" : ""}`} aria-disabled={!module && !role}>
+          {!module && <p className="text-sm font-medium">Step 2 · Module details</p>}
           <div className="grid sm:grid-cols-2 gap-3">
             <div className="space-y-1"><Label>Name</Label><Input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="Student Management" /></div>
             <div className="space-y-1">
@@ -185,10 +248,11 @@ function ModuleDialog({ module, all, onClose, onSaved }: { module: ModuleRow | n
               </label>
             ))}
           </div>
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={busy}>{busy && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}{module ? "Save changes" : "Add module"}</Button>
+          <Button onClick={save} disabled={busy || (!module && !role)}>{busy && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}{module ? "Save changes" : "Add module"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -312,7 +376,7 @@ function WorkspaceTab() {
             return (
               <li key={m.id} className="px-4 py-3 flex items-center gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium flex items-center gap-2">{m.name}<Badge variant="outline" className="font-normal">{m.category}</Badge></p>
+                  <p className="text-sm font-medium flex items-center gap-2">{m.name}<Badge variant="outline" className="font-normal">{m.category}</Badge>{m.is_always_on && <Badge variant="secondary" className="font-normal">always on</Badge>}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     <code className="font-mono">{m.key}</code>
                     {m.description ? ` · ${m.description}` : ""}
@@ -325,9 +389,7 @@ function WorkspaceTab() {
                     <Button size="icon" variant="ghost" className="h-8 w-8" disabled={idx < 0 || idx >= sibs.length - 1} onClick={() => move(m, 1)} aria-label={`Move ${m.name} down`}><ArrowDown className="h-3.5 w-3.5" /></Button>
                   </div>
                 )}
-                {m.is_always_on ? (
-                  <Badge variant="outline" className="font-normal gap-1"><Lock className="h-3 w-3" />Always on</Badge>
-                ) : m.is_enabled ? (
+                {m.is_enabled ? (
                   <div className="flex items-center gap-2">
                     <Badge className="gap-1"><CheckCircle2 className="h-3 w-3" />Enabled</Badge>
                     <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => deactivate(m)}>
@@ -342,6 +404,165 @@ function WorkspaceTab() {
           })}
         </ul>
       </Card>
+    </div>
+  );
+}
+
+// ───────── Role access (super admin, global) ─────────
+// GET /role-module-roles · GET /role-modules/{role} · POST /role-modules
+// Assignment is global: it applies to the role in every tenant and drives that role's sidebar (/my-modules).
+function RoleAccessTab() {
+  const [roles, setRoles] = useState<RoleInfo[]>([]);
+  const [role, setRole] = useState("");
+  const [mods, setMods] = useState<RoleModule[]>([]);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [loadingRoles, setLoadingRoles] = useState(true);
+  const [loadingMods, setLoadingMods] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadRoles = useCallback(async () => {
+    setLoadingRoles(true); setError("");
+    try {
+      const r = (await api.listRoles()).roles;
+      setRoles(r);
+      setRole((cur) => cur || r[0]?.name || "");
+    } catch (e) { setError(errMsg(e)); setRoles([]); }
+    finally { setLoadingRoles(false); }
+  }, []);
+  useEffect(() => { loadRoles(); }, [loadRoles]);
+
+  useEffect(() => {
+    if (!role) return;
+    let live = true;
+    setLoadingMods(true); setError("");
+    api.getRoleModules(role)
+      .then((res) => {
+        if (!live) return;
+        setMods(res.modules);
+        const keys = new Set(res.assigned_modules);
+        setPicked(keys); setSaved(keys);
+      })
+      .catch((e) => { if (live) { setError(errMsg(e)); setMods([]); } })
+      .finally(() => { if (live) setLoadingMods(false); });
+    return () => { live = false; };
+  }, [role]);
+
+  const byKey = useMemo(() => new Map(mods.map((m) => [m.key, m])), [mods]);
+  const dirty = picked.size !== saved.size || [...picked].some((k) => !saved.has(k));
+
+  // "Always on" is informational only: a role sees exactly the modules ticked here.
+  const toggle = (m: RoleModule) => {
+    setPicked((p) => {
+      const n = new Set(p);
+      if (n.has(m.key)) {
+        n.delete(m.key);
+        // un-ticking a parent also removes its children (they would have nowhere to show)
+        mods.filter((c) => c.parent_key === m.key).forEach((c) => n.delete(c.key));
+      } else {
+        n.add(m.key);
+        // ticking a child also ticks its parent chain
+        let up = m.parent_key;
+        while (up && byKey.has(up)) { n.add(up); up = byKey.get(up)!.parent_key; }
+      }
+      return n;
+    });
+  };
+
+  const grouped = useMemo(() => {
+    const g = new Map<string, RoleModule[]>();
+    [...mods].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id).forEach((m) => {
+      const c = m.category ?? "other";
+      g.set(c, [...(g.get(c) ?? []), m]);
+    });
+    return [...g.entries()];
+  }, [mods]);
+
+  const depth = (m: RoleModule) => { let d = 0, p = m.parent_key; while (p && byKey.has(p) && d < 5) { d++; p = byKey.get(p)!.parent_key; } return d; };
+
+  const selectable = mods.map((m) => m.key);
+  const current = roles.find((r) => r.name === role);
+
+  async function save() {
+    setBusy(true);
+    try {
+      const res = await api.saveRoleModules(role, [...picked]);
+      toast.success(`${res.role.label}: ${res.total} module(s) assigned`, {
+        description: "The role sees the new menu after their next page load.",
+      });
+      const keys = new Set(res.modules);
+      setPicked(keys); setSaved(keys);
+      loadRoles();
+    } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  }
+
+  if (loadingRoles) return <Card className="p-10 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></Card>;
+  if (error && roles.length === 0) return (
+    <Card className="p-4 border-destructive/40 bg-destructive/5 text-sm space-y-1">
+      <p className="font-medium text-destructive flex items-center gap-2"><AlertTriangle className="h-4 w-4" />Couldn’t load roles</p>
+      <p className="text-muted-foreground">{error}</p>
+    </Card>
+  );
+
+  return (
+    <div className="space-y-4">
+      <Card className="p-4 space-y-3">
+        <div className="grid sm:grid-cols-[minmax(0,320px)_1fr] gap-3 items-end">
+          <div className="space-y-1">
+            <Label>Role</Label>
+            <select className={selectCls} value={role}
+              onChange={(e) => { if (dirty && !confirm("Discard unsaved changes for this role?")) return; setRole(e.target.value); }}>
+              {roles.map((r) => (
+                <option key={r.name} value={r.name}>
+                  {r.label}{r.is_custom ? " (custom)" : ""} — {r.assigned_modules_count ?? 0} module(s)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex gap-2 sm:justify-end flex-wrap">
+            <Button size="sm" variant="outline" disabled={busy || loadingMods} onClick={() => setPicked(new Set(selectable))}>Select all</Button>
+            <Button size="sm" variant="outline" disabled={busy || loadingMods} onClick={() => setPicked(new Set())}>Clear</Button>
+            <Button size="sm" disabled={busy || loadingMods || !dirty} onClick={save}>
+              {busy ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />}Save access
+            </Button>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Pick a role, tick the modules it should see, then save. The assignment is global (all tenants) and decides that role’s sidebar.
+          A role with nothing assigned sees no modules in its sidebar (“always on” does not bypass this). Ticking a sub-module also ticks its parent; dependencies are added automatically on save.
+          {current && ` Currently editing: ${current.label}.`}
+        </p>
+      </Card>
+
+      {error && roles.length > 0 && <Card className="p-3 border-destructive/40 bg-destructive/5 text-sm text-destructive flex gap-2"><AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />{error}</Card>}
+
+      {loadingMods ? (
+        <Card className="p-10 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></Card>
+      ) : mods.length === 0 ? (
+        <Card className="p-6 text-sm text-center text-muted-foreground">No active modules in the catalog yet.</Card>
+      ) : (
+        grouped.map(([cat, items]) => (
+          <Card key={cat} className="overflow-hidden">
+            <div className="px-4 py-2 bg-muted/30 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{cat}</div>
+            <ul className="divide-y">
+              {items.map((m) => {
+                const on = picked.has(m.key);
+                return (
+                  <li key={m.id} className="px-4 py-2.5 flex items-center gap-3" style={{ paddingLeft: 16 + depth(m) * 24 }}>
+                    <Checkbox checked={on} disabled={busy} onCheckedChange={() => toggle(m)} aria-label={`Allow ${m.name}`} />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">{m.name}</p>
+                      <p className="text-xs text-muted-foreground"><code className="font-mono">{m.key}</code>{m.url_path ? ` · ${m.url_path}` : ""}</p>
+                    </div>
+                    {m.is_always_on && <Badge variant="outline" className="font-normal">always on</Badge>}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        ))
+      )}
     </div>
   );
 }

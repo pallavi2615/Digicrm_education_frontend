@@ -1,90 +1,69 @@
-// Add Student — POST /students (StudentCreateSchema). Email is REQUIRED by the backend; the response contains a
-// one-time temporary_password for the student's login, which is shown in a dialog after saving.
 import { useMemo, useState } from "react";
 import { defineRoute, useNavigate } from "@/lib/router-compat";
-import { Loader2, Save, UserPlus, Info, Copy } from "lucide-react";
+import { Loader2, Save, UserPlus, Info } from "lucide-react";
 import { toast } from "sonner";
-import { PageHeader, Card, Field, Modal, ErrorBox, inputCls, btnPrimary, btnGhost, Notice } from "@/components/fintech/ui";
+import { PageHeader, Card, Field, ErrorBox, inputCls, btnPrimary, btnGhost, Notice } from "@/components/fintech/ui";
 import { StudentPage } from "@/components/student/ui";
-import { studentApi, fmtMoney, COURSES, BRANCHES, COUNSELLORS, SOURCES, type NewStudent, type CreatedStudent } from "@/lib/student-api";
+import { studentApi, fmtMoney, COURSES, BRANCHES, COUNSELLORS, SOURCES } from "@/lib/student-api";
 
 export const Route = defineRoute("/_authenticated/students/new")({
   head: () => ({ meta: [{ title: "Add Student — DigiCRM" }] }),
   component: NewStudentPage,
 });
 
-// same rules as the backend (EMAIL_RE / PHONE_RE / _check_profile_values)
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const PHONE_RE = /^\+?[0-9][0-9\s-]{5,18}$/;
+// Common guardian relations (the field also accepts any typed value)
+const RELATIONS = [
+  "Father", "Mother", "Guardian", "Self", "Brother", "Sister",
+  "Grandfather", "Grandmother", "Uncle", "Aunt", "Husband", "Wife",
+  "Step-father", "Step-mother", "Brother-in-law", "Sister-in-law", "Cousin", "Family friend", "Other",
+];
 
 const EMPTY = {
-  name: "", date_of_birth: "", gender: "", nationality: "Indian", phone: "", email: "",
-  address: "", city: "", state: "", country: "India", postal_code: "",
-  guardian_name: "", guardian_relationship: "Father", guardian_phone: "", guardian_email: "",
-  emergency_contact_name: "", emergency_contact_phone: "",
-  last_qualification: "12th", previous_institution: "", passing_year: "", percentage: "",
-  course: "", branch: BRANCHES[0], source: SOURCES[0], counsellor: COUNSELLORS[0],
+  name: "", dob: "", gender: "", phone: "", email: "", city: "",
+  guardian_name: "", guardian_relation: "Father", guardian_phone: "",
+  qualification: "12th", board: "", score: "",
+  course: "", branch: BRANCHES[0], mode: "Offline", source: SOURCES[0], counsellor: COUNSELLORS[0],
   fee_total: 0, discount: 0, fee_paid: 0, notes: "",
 };
-type Form = typeof EMPTY;
-
-const nn = (v: string) => (v.trim() === "" ? null : v.trim());
 
 function NewStudentPage() {
   const nav = useNavigate();
-  const [f, setF] = useState<Form>(EMPTY);
+  const [f, setF] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
-  const [created, setCreated] = useState<{ s: CreatedStudent; another: boolean } | null>(null);
-  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+  const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF((p) => ({ ...p, [k]: e.target.type === "number" ? Number(e.target.value) : e.target.value }));
 
   const net = Math.max(0, f.fee_total - f.discount);
   const due = Math.max(0, net - f.fee_paid);
-  const thisYear = new Date().getFullYear();
 
   const problems = useMemo(() => {
     const p: string[] = [];
     if (!f.name.trim()) p.push("Student name is required");
-    if (!PHONE_RE.test(f.phone.trim())) p.push("Enter a valid phone number (6–19 digits, optional +)");
+    if (!/^\d{10}$/.test(f.phone)) p.push("Enter a 10-digit mobile number");
     if (!f.email.trim()) p.push("Email is required");
-    else if (!EMAIL_RE.test(f.email.trim())) p.push("Email must be a valid email address");
-    for (const [v, label] of [[f.guardian_phone, "Guardian phone"], [f.emergency_contact_phone, "Emergency phone"]] as const)
-      if (v.trim() && !PHONE_RE.test(v.trim())) p.push(`${label} is not valid`);
-    if (f.date_of_birth && new Date(f.date_of_birth) >= new Date(new Date().toDateString())) p.push("Date of birth must be in the past");
-    if (f.passing_year && !(Number(f.passing_year) >= 1980 && Number(f.passing_year) <= thisYear + 1)) p.push("Passing year is not valid");
-    if (f.percentage.trim() && !(Number(f.percentage.replace("%", "")) >= 0 && Number(f.percentage.replace("%", "")) <= 100)) p.push("Percentage must be between 0 and 100");
+    else if (!/^\S+@\S+\.\S+$/.test(f.email)) p.push("Email looks invalid");
+    if (!f.course.trim()) p.push("Select or type a course");
     if (f.discount > f.fee_total) p.push("Discount cannot exceed the course fee");
-    if (f.fee_paid > net) p.push("Fee paid cannot be greater than total fee");
     return p;
-  }, [f, net, thisYear]);
+  }, [f]);
 
   async function save(another: boolean) {
     setErr("");
     if (problems.length) return setErr(problems[0]);
     setSaving(true);
     try {
-      const body: NewStudent = {
-        name: f.name.trim(), phone: f.phone.trim(), email: f.email.trim().toLowerCase(),
-        date_of_birth: nn(f.date_of_birth), gender: (f.gender || null) as NewStudent["gender"], nationality: nn(f.nationality),
-        address: nn(f.address), city: nn(f.city), state: nn(f.state), country: nn(f.country), postal_code: nn(f.postal_code),
-        guardian_name: nn(f.guardian_name), guardian_relationship: nn(f.guardian_relationship), guardian_phone: nn(f.guardian_phone), guardian_email: nn(f.guardian_email),
-        emergency_contact_name: nn(f.emergency_contact_name), emergency_contact_phone: nn(f.emergency_contact_phone),
-        last_qualification: nn(f.last_qualification), previous_institution: nn(f.previous_institution),
-        passing_year: f.passing_year ? Number(f.passing_year) : null, percentage: nn(f.percentage),
-        course: nn(f.course), branch: nn(f.branch), counsellor: nn(f.counsellor), source: nn(f.source),
-        fee_total: net, fee_paid: f.fee_paid, notes: nn(f.notes),
-      };
-      const s = await studentApi.createStudent(body);
-      setCreated({ s, another });
+      const created = await studentApi.createStudent({
+        name: f.name.trim(), phone: f.phone, email: f.email, city: f.city, course: f.course.trim(), branch: f.branch,
+        counsellor: f.counsellor, source: f.source, fee_total: net, fee_paid: f.fee_paid,
+        guardian_name: f.guardian_name, guardian_phone: f.guardian_phone, notes: f.notes,
+      });
+      toast.success(`${f.name} added`, {
+        description: created.temporary_password ? `Temporary password: ${created.temporary_password}` : undefined,
+        duration: 20000,
+      });
+      if (another) setF(EMPTY); else nav("/students/all");
     } catch (e: any) { setErr(e.message); } finally { setSaving(false); }
-  }
-
-  function closeCreated() {
-    if (!created) return;
-    const { s, another } = created;
-    setCreated(null);
-    if (another) setF(EMPTY); else nav({ to: "/students/$studentId", params: { studentId: s.id } });
   }
 
   return (
@@ -93,62 +72,58 @@ function NewStudentPage() {
 
       <div className="grid gap-5 lg:grid-cols-[1fr_320px] items-start">
         <div className="space-y-5">
-          <Section title="Student details" hint="Name, phone and email are required">
+          <Section title="Student details" hint="Basic identity and contact">
             <Field label="Full name *" className="sm:col-span-2"><input className={inputCls} value={f.name} onChange={set("name")} placeholder="e.g. Aarav Sharma" /></Field>
-            <Field label="Mobile *"><input className={inputCls} inputMode="tel" maxLength={20} value={f.phone} onChange={set("phone")} placeholder="+91 98xxxxxxxx" /></Field>
-            <Field label="Email *"><input type="email" className={inputCls} value={f.email} onChange={set("email")} /></Field>
-            <Field label="Date of birth"><input type="date" className={inputCls} value={f.date_of_birth} onChange={set("date_of_birth")} /></Field>
+            <Field label="Date of birth"><input type="date" className={inputCls} value={f.dob} onChange={set("dob")} /></Field>
             <Field label="Gender">
-              <select className={inputCls} value={f.gender} onChange={set("gender")}><option value="">Select</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select>
+              <select className={inputCls} value={f.gender} onChange={set("gender")}><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select>
             </Field>
-            <Field label="Nationality"><input className={inputCls} value={f.nationality} onChange={set("nationality")} /></Field>
+            <Field label="Mobile *"><input className={inputCls} inputMode="numeric" maxLength={10} value={f.phone} onChange={set("phone")} placeholder="10-digit number" /></Field>
+            <Field label="Email *"><input type="email" className={inputCls} value={f.email} onChange={set("email")} /></Field>
+            <Field label="City" className="sm:col-span-2"><input className={inputCls} value={f.city} onChange={set("city")} /></Field>
           </Section>
 
-          <Section title="Address">
-            <Field label="Address" className="sm:col-span-2"><input className={inputCls} value={f.address} onChange={set("address")} /></Field>
-            <Field label="City"><input className={inputCls} value={f.city} onChange={set("city")} /></Field>
-            <Field label="State"><input className={inputCls} value={f.state} onChange={set("state")} /></Field>
-            <Field label="Country"><input className={inputCls} value={f.country} onChange={set("country")} /></Field>
-            <Field label="Postal code"><input className={inputCls} maxLength={20} value={f.postal_code} onChange={set("postal_code")} /></Field>
-          </Section>
-
-          <Section title="Parent / guardian & emergency contact" hint="Fee reminders and updates go to the guardian">
+          <Section title="Parent / guardian" hint="Fee reminders and updates go here">
             <Field label="Guardian name"><input className={inputCls} value={f.guardian_name} onChange={set("guardian_name")} /></Field>
-            <Field label="Relationship">
-              <select className={inputCls} value={f.guardian_relationship} onChange={set("guardian_relationship")}><option>Father</option><option>Mother</option><option>Guardian</option><option>Self</option></select>
+            <Field label="Relation">
+              <input
+                className={inputCls} list="relation-options" value={f.guardian_relation} onChange={set("guardian_relation")}
+                placeholder="Select from list or type" autoComplete="off"
+              />
+              <datalist id="relation-options">
+                {RELATIONS.map((r) => <option key={r} value={r} />)}
+              </datalist>
             </Field>
-            <Field label="Guardian mobile"><input className={inputCls} inputMode="tel" value={f.guardian_phone} onChange={set("guardian_phone")} /></Field>
-            <Field label="Guardian email"><input type="email" className={inputCls} value={f.guardian_email} onChange={set("guardian_email")} /></Field>
-            <Field label="Emergency contact name"><input className={inputCls} value={f.emergency_contact_name} onChange={set("emergency_contact_name")} /></Field>
-            <Field label="Emergency contact phone"><input className={inputCls} inputMode="tel" value={f.emergency_contact_phone} onChange={set("emergency_contact_phone")} /></Field>
+            <Field label="Guardian mobile" className="sm:col-span-2"><input className={inputCls} inputMode="numeric" maxLength={10} value={f.guardian_phone} onChange={set("guardian_phone")} /></Field>
           </Section>
 
-          <Section title="Academic background" hint="More qualifications and entrance exams can be added from the student profile">
+          <Section title="Academic background">
             <Field label="Last qualification">
-              <select className={inputCls} value={f.last_qualification} onChange={set("last_qualification")}><option>10th</option><option>12th</option><option>Graduate</option><option>Post-graduate</option></select>
+              <select className={inputCls} value={f.qualification} onChange={set("qualification")}><option>10th</option><option>12th</option><option>Graduate</option><option>Post-graduate</option></select>
             </Field>
-            <Field label="Previous institution"><input className={inputCls} value={f.previous_institution} onChange={set("previous_institution")} placeholder="School / college" /></Field>
-            <Field label="Passing year"><input type="number" className={inputCls} value={f.passing_year} onChange={set("passing_year")} placeholder={String(thisYear)} /></Field>
-            <Field label="Percentage"><input className={inputCls} value={f.percentage} onChange={set("percentage")} placeholder="e.g. 82.5" /></Field>
+            <Field label="Board / university"><input className={inputCls} value={f.board} onChange={set("board")} placeholder="CBSE, UP Board…" /></Field>
+            <Field label="Score (%)"><input type="number" min={0} max={100} className={inputCls} value={f.score} onChange={set("score")} /></Field>
           </Section>
 
-          <Section title="Course & enquiry" hint="Choosing a course fills the standard fee">
-            <Field label="Course" className="sm:col-span-2">
-              <select
-                className={inputCls} value={f.course}
-                onChange={(e) => { const c = COURSES.find((x) => x.name === e.target.value); setF((p) => ({ ...p, course: e.target.value, fee_total: c?.fee ?? 0 })); }}
-              >
-                <option value="">Select a course</option>
-                {COURSES.map((c) => <option key={c.name} value={c.name}>{c.name} — {fmtMoney(c.fee)}</option>)}
-              </select>
+          <Section title="Course & enquiry" hint="Pick a course from the list or type your own">
+            <Field label="Course *" className="sm:col-span-2">
+              <input
+                className={inputCls} list="course-options" value={f.course} onChange={set("course")}
+                placeholder="Select from list or type a course name" autoComplete="off"
+              />
+              <datalist id="course-options">
+                {COURSES.map((c) => <option key={c.name} value={c.name} />)}
+              </datalist>
             </Field>
             <Field label="Branch"><select className={inputCls} value={f.branch} onChange={set("branch")}>{BRANCHES.map((b) => <option key={b}>{b}</option>)}</select></Field>
+            <Field label="Mode"><select className={inputCls} value={f.mode} onChange={set("mode")}><option>Offline</option><option>Online</option><option>Hybrid</option></select></Field>
             <Field label="Lead source"><select className={inputCls} value={f.source} onChange={set("source")}>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select></Field>
-            <Field label="Assigned counsellor" className="sm:col-span-2"><select className={inputCls} value={f.counsellor} onChange={set("counsellor")}>{COUNSELLORS.map((c) => <option key={c}>{c}</option>)}</select></Field>
+            <Field label="Assigned counsellor"><select className={inputCls} value={f.counsellor} onChange={set("counsellor")}>{COUNSELLORS.map((c) => <option key={c}>{c}</option>)}</select></Field>
             <Field label="Notes" className="sm:col-span-2"><textarea rows={3} className={inputCls + " !h-auto py-2"} value={f.notes} onChange={set("notes")} placeholder="Goals, budget concerns, preferred timing…" /></Field>
           </Section>
         </div>
 
+        {/* Sticky summary */}
         <div className="lg:sticky lg:top-4 space-y-4">
           <Card className="p-5 space-y-4">
             <h3 className="font-semibold">Fee summary</h3>
@@ -160,7 +135,6 @@ function NewStudentPage() {
               <Row k="Paid now" v={fmtMoney(f.fee_paid)} />
               <div className="border-t pt-1.5"><Row k="Balance due" v={fmtMoney(due)} bold /></div>
             </div>
-            {f.fee_paid > 0 && <p className="text-xs text-muted-foreground">A “Paid at registration” receipt is created automatically so the fee ledger matches.</p>}
           </Card>
 
           {err && <ErrorBox message={err} />}
@@ -175,24 +149,6 @@ function NewStudentPage() {
           </div>
         </div>
       </div>
-
-      <Modal open={!!created} onClose={closeCreated} title="Student created"
-        footer={<button className={btnPrimary} onClick={closeCreated}>{created?.another ? "Add another" : "Open profile"}</button>}>
-        {created && (
-          <>
-            <p className="text-sm"><b>{created.s.name}</b> ({created.s.student_number}) was added as a new lead.</p>
-            {created.s.temporary_password && (
-              <div className="rounded-lg border bg-muted/40 p-3 space-y-2">
-                <p className="text-xs text-muted-foreground">Temporary login password for {created.s.email} — shown only once. The student must change it on first login.</p>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 rounded bg-background border px-2 py-1.5 text-sm select-all">{created.s.temporary_password}</code>
-                  <button className={btnGhost + " !h-8"} onClick={() => { navigator.clipboard?.writeText(created.s.temporary_password!); toast.success("Copied"); }}><Copy className="h-3.5 w-3.5" /> Copy</button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </Modal>
     </StudentPage>
   );
 }

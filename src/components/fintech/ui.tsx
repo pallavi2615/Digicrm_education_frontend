@@ -91,7 +91,9 @@ export function Modal({
 export function Field({ label: l, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
     <label className={cn("block space-y-1", className)}>
-      <span className="text-xs font-medium text-muted-foreground">{l}</span>
+      <span className="text-xs font-medium text-muted-foreground">
+        {l.endsWith("*") ? <>{l.slice(0, -1).trimEnd()} <span className="text-red-500">*</span></> : l}
+      </span>
       {children}
     </label>
   );

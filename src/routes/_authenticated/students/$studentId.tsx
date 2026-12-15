@@ -1,11 +1,3 @@
-// src/routes/_authenticated/students/$studentId.tsx
-// Student 360 page (data layer: src/lib/student-api.ts). Uses the backend endpoints under /api/v1/student that the current pages don't touch yet:
-//   GET/PATCH /students/{id}, PUT /students/{id}/academics, POST /students/{id}/drop
-//   PUT /students/{id}/counselling-needs, POST /students/{id}/followups, PATCH /followups/{id}
-//   POST/PATCH /counselling, POST /applications, PATCH /applications/{id}/status, POST /applications/{id}/enroll
-//   GET/POST /applications/{id}/documents, PATCH /documents/{id}/verify
-//   PATCH /students/{id}/enrollment, GET/POST /students/{id}/payments, POST /students/{id}/fee-reminder
-// Link to it from the All Students table:  <Link to="/students/$studentId" params={{ studentId: r.id }}>
 import { useState, type ReactNode } from "react";
 import { PaymentDialog } from "@/components/student/payment-dialog";
 import { ApplicationDialog } from "@/components/student/application-dialogs";
