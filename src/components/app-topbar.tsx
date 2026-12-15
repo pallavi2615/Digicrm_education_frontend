@@ -84,7 +84,7 @@ export function AppTopbar() {
   const roleLabel = roles[0]?.replace(/_/g, " ") ?? "user";
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b bg-background/95 backdrop-blur px-4">
+    <header className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-t-2 border-t-[var(--brand-secondary,transparent)] bg-background/95 backdrop-blur px-4">
       <SidebarTrigger />
       <button
         type="button"

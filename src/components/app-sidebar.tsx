@@ -431,6 +431,7 @@
 
 import { useState, useEffect } from "react";
 import { apiFetch } from "@/lib/api";
+import { useBranding } from "@/contexts/BrandingContext";
 import { Link, useRouterState } from "@/lib/router-compat";
 import * as LucideIcons from "lucide-react";
 import { ChevronDown, Loader2 } from "lucide-react";
@@ -446,11 +447,6 @@ type NavChild = {
   icon: string;
   url: string;
   children: NavChild[];
-};
-
-type Branding = {
-  workspace_name: string | null;
-  logo: string | null;
 };
 
 type NavItem = {
@@ -483,15 +479,8 @@ export function AppSidebar() {
   const [groups, setGroups] = useState<NavGroup[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [openItems, setOpenItems] = useState<Set<string>>(new Set());
-  const [branding, setBranding] = useState<Branding>({ workspace_name: null, logo: null });
-
-  useEffect(() => {
-    let mounted = true;
-    apiFetch<Branding>("/api/v1/onboarding/my-branding")
-      .then((res) => { if (mounted && res) setBranding(res); })
-      .catch((err) => console.error("Failed to load branding:", err));
-    return () => { mounted = false; };
-  }, []);
+  // Branding (logo, name and theme colours) comes from BrandingProvider in the authenticated layout.
+  const branding = useBranding();
 
   useEffect(() => {
     let mounted = true;
@@ -550,12 +539,12 @@ export function AppSidebar() {
     const isActive = pathname === mod.url;
 
     return (
-      <div key={mod.key} className={depth > 0 ? "ml-4 mt-1 border-l border-white/10 pl-2" : ""}>
+      <div key={mod.key} className={depth > 0 ? "ml-4 mt-1 border-l border-[var(--brand-sidebar-border,rgba(255,255,255,0.1))] pl-2" : ""}>
         <SidebarMenuItem>
           {hasChildren ? (
             <SidebarMenuButton
               onClick={() => toggleItem(mod.key)}
-              className={`h-10 w-full justify-between gap-3 rounded-lg px-3 text-[14px] text-slate-300 hover:bg-white/10 hover:text-white ${isOpen ? "bg-white/10 text-white" : ""}`}
+              className={`h-10 w-full justify-between gap-3 rounded-lg px-3 text-[14px] text-[var(--brand-sidebar-fg,#cbd5e1)] hover:bg-[var(--brand-sidebar-hover,rgba(255,255,255,0.1))] hover:text-[var(--brand-sidebar-fg-strong,#fff)] ${isOpen ? "bg-[var(--brand-sidebar-hover,rgba(255,255,255,0.1))] text-[var(--brand-sidebar-fg-strong,#fff)]" : ""}`}
             >
               <span className="flex items-center gap-3">
                 <Icon className="h-4 w-4 shrink-0" />
@@ -567,7 +556,7 @@ export function AppSidebar() {
             <SidebarMenuButton
               asChild
               isActive={isActive}
-              className="h-10 gap-3 rounded-lg px-3 text-[14px] text-slate-300 hover:bg-white/10 hover:text-white data-[active=true]:bg-blue-600 data-[active=true]:text-white data-[active=true]:font-medium"
+              className="h-10 gap-3 rounded-lg px-3 text-[14px] text-[var(--brand-sidebar-fg,#cbd5e1)] hover:bg-[var(--brand-sidebar-hover,rgba(255,255,255,0.1))] hover:text-[var(--brand-sidebar-fg-strong,#fff)] data-[active=true]:bg-[var(--brand-secondary,#2563eb)] data-[active=true]:text-[var(--brand-secondary-fg,#fff)] data-[active=true]:font-medium"
             >
               <Link to={mod.url || "#"}>
                 <Icon className="h-4 w-4 shrink-0" />
@@ -589,11 +578,12 @@ export function AppSidebar() {
   return (
     <Sidebar
       collapsible="icon"
-      className="**:data-[sidebar=sidebar]:bg-[linear-gradient(180deg,#0b1b45_0%,#07112b_100%)]"
+      className="**:data-[sidebar=sidebar]:bg-[linear-gradient(180deg,var(--brand-sidebar-from,#0b1b45)_0%,var(--brand-sidebar-to,#07112b)_100%)]"
     >
-      <SidebarHeader className="border-b border-white/10 px-2 py-3">
+      <SidebarHeader className="border-b border-[var(--brand-sidebar-border,rgba(255,255,255,0.1))] px-2 py-3">
         <div className="flex items-center gap-3 px-1">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/5 ring-1 ring-white/10">
+
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/60 ring-1 ring-[var(--brand-sidebar-border,rgba(255,255,255,0.1))]">
             <img
               src={branding.logo || "/logo.png"}
               alt="Logo"
@@ -605,10 +595,10 @@ export function AppSidebar() {
           </div>
           {!collapsed && (
             <div className="flex flex-col leading-tight min-w-0">
-              <span className="truncate text-[17px] font-bold text-white">
+              <span className="truncate text-[17px] font-bold text-[var(--brand-sidebar-fg-strong,#fff)]">
                 {branding.workspace_name || "DigiCRM AI"}
               </span>
-              <span className="text-[11px] uppercase tracking-[0.18em] text-slate-400">Enterprise</span>
+              <span className="text-[11px] uppercase tracking-[0.18em] text-[var(--brand-sidebar-muted,#94a3b8)]">Enterprise</span>
             </div>
           )}
         </div>
@@ -616,12 +606,12 @@ export function AppSidebar() {
 
       <SidebarContent className="px-2 py-2 scrollbar-thin">
         {isLoading ? (
-          <div className="flex items-center gap-2 p-4 text-sm text-slate-400">
+          <div className="flex items-center gap-2 p-4 text-sm text-[var(--brand-sidebar-muted,#94a3b8)]">
             <Loader2 className="h-4 w-4 animate-spin" />
             Loading menu...
           </div>
         ) : (groups || []).length === 0 ? (
-          <div className="p-4 text-sm text-slate-400">No modules found</div>
+          <div className="p-4 text-sm text-[var(--brand-sidebar-muted,#94a3b8)]">No modules found</div>
         ) : (
           <>
             {(groups || []).map((group) => {
@@ -631,7 +621,7 @@ export function AppSidebar() {
 
               return (
                 <SidebarGroup key={group.key} className="py-1.5">
-                  <div className="px-3 py-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="px-3 py-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[var(--brand-sidebar-muted,#94a3b8)]">
                     <GroupIcon className="h-3 w-3" />
                     {group.label}
                   </div>

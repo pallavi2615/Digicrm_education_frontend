@@ -2,6 +2,7 @@ import { defineRoute, Outlet, redirect } from "@/lib/router-compat";
 import { AppSidebar } from "@/components/app-sidebar";
 import { AppTopbar } from "@/components/app-topbar";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
+import { BrandingProvider } from "@/contexts/BrandingContext";
 
 export const Route = defineRoute("/_authenticated")({
   ssr: false,
@@ -25,6 +26,7 @@ export const Route = defineRoute("/_authenticated")({
 
 function AuthenticatedLayout() {
   return (
+    <BrandingProvider>
     <SidebarProvider>
       <div className="flex min-h-screen w-full bg-background">
         <AppSidebar />
@@ -36,5 +38,6 @@ function AuthenticatedLayout() {
         </SidebarInset>
       </div>
     </SidebarProvider>
+    </BrandingProvider>
   );
 }
