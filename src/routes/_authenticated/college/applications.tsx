@@ -2,13 +2,15 @@
 // Backend: /college/applications*  (see lib/college-application.api.ts)
 import { useEffect, useState } from "react";
 import { defineRoute } from "@/lib/router-compat";
-import { Building2, ClipboardList, Plus, Search, ChevronLeft, ChevronRight, Eye, UserCheck, ClipboardCheck } from "lucide-react";
+import { Building2, ClipboardList, Plus, Search, ChevronLeft, ChevronRight, Eye, UserCheck, ClipboardCheck, Pencil } from "lucide-react";
 import { Notice, Loading, ErrorBox, Empty, inputCls, btnPrimary, btnGhost, th } from "@/components/fintech/ui";
 import { useLoad } from "@/components/student/ui";
 import { useAuth } from "@/hooks/use-auth";
 import { collegeApi, collegeLookups, type College, type StaffUser, type TenantOption } from "@/lib/college.api";
 import { collegeApplicationApi as api, APPLICATION_PRIORITIES, APPLICATION_SOURCES, REVIEW_STATUSES, isFinalStatus, type CollegeApplication } from "@/lib/college-application.api";
-import { AssignModal, CreateApplicationModal, DetailModal, PriorityPill, ReviewModal, StatusPill, fmtDate, label, userName } from "@/components/college/application-dialogs";
+import { ApplicationFormModal, AssignModal, DetailModal, PriorityPill, ReviewModal, StatusPill, fmtDate, label, userName } from "@/components/college/application-dialogs";
+import { appText, emptyNames, nameOf, type Names } from "@/components/college/application-utils";
+import { collegeNames, studentAppInfo } from "@/lib/college-lookups";
 
 export const Route = defineRoute("/_authenticated/college/applications")({
   head: () => ({ meta: [{ title: "College Applications — DigiCRM" }] }),
@@ -58,9 +60,19 @@ function ApplicationsPage() {
     }),
     [] as CollegeApplication[], [collegeId, status, priority, source, search, mine, page],
   );
+  console.log("applications list", list.data, list.loading, list.error);
+
+  // readable names for the ids in the table (program / campus / session of this college + student application numbers)
+  const base = useLoad(
+    async () => !collegeId ? emptyNames() : ({ ...emptyNames(), programs: await collegeNames.programs(Number(collegeId)), campuses: await collegeNames.campuses(Number(collegeId)), sessions: await collegeNames.sessions(Number(collegeId)) }),
+    emptyNames() as Names, [collegeId],
+  );
+  const apps = useLoad(() => studentAppInfo(list.data.map((r) => r.application_id)), new Map() as Names["apps"], [list.data]);
+  const names: Names = { ...base.data, apps: apps.data };
 
   // dialogs
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<CollegeApplication | null>(null);
   const [detail, setDetail] = useState<CollegeApplication | null>(null);
   const [assigning, setAssigning] = useState<CollegeApplication | null>(null);
   const [reviewing, setReviewing] = useState<CollegeApplication | null>(null);
@@ -130,14 +142,18 @@ function ApplicationsPage() {
                 <div className="overflow-x-auto rounded-xl border bg-card shadow-sm">
                   <table className="w-full">
                     <thead className="border-b bg-muted/40">
-                      <tr>{["#", "Student app", "Program", "Source", "Priority", "Status", "Assigned to", "Created", ""].map((h, i) => <th key={i} className={th}>{h}</th>)}</tr>
+                      <tr>{["Sr. No.", "Student application", "Program", "Campus", "Source", "Priority", "Status", "Assigned to", "Created", ""].map((h, i) => <th key={i} className={th}>{h}</th>)}</tr>
                     </thead>
                     <tbody className="divide-y">
-                      {list.data.map((r) => (
+                      {list.data.map((r,index) => (
                         <tr key={r.id} className="hover:bg-muted/30">
-                          <td className="px-3 py-3 text-sm font-medium"><button className="hover:underline" onClick={() => setDetail(r)}>#{r.id}</button></td>
-                          <td className="px-3 py-3 text-sm">{r.application_id}</td>
-                          <td className="px-3 py-3 text-sm text-muted-foreground">{r.program_id ?? "—"}</td>
+                          <td className="px-3 py-3 text-sm font-medium"><button className="hover:underline" onClick={() => setDetail(r)}>{index + 1}</button></td>
+                          <td className="px-3 py-3 text-sm">
+                            <p className="font-medium">{appText(names, r.application_id)}</p>
+                            {/* {names.apps.get(r.application_id)?.course && <p className="text-xs text-muted-foreground">{names.apps.get(r.application_id)!.course}</p>} */}
+                          </td>
+                          <td className="px-3 py-3 text-sm text-muted-foreground">{nameOf(names.programs, r.program_id) || "—"}</td>
+                          <td className="px-3 py-3 text-sm text-muted-foreground">{nameOf(names.campuses, r.campus_id) || "—"}</td>
                           <td className="px-3 py-3 text-sm">{label(r.source)}</td>
                           <td className="px-3 py-3"><PriorityPill priority={r.priority} /></td>
                           <td className="px-3 py-3"><StatusPill status={r.review_status} /></td>
@@ -146,6 +162,7 @@ function ApplicationsPage() {
                           <td className="px-3 py-3">
                             <div className="flex justify-end gap-1">
                               <button title="View details" className="p-1.5 rounded-md hover:bg-muted" onClick={() => setDetail(r)}><Eye className="h-4 w-4" /></button>
+                              <button title="Edit" className="p-1.5 rounded-md hover:bg-muted" onClick={() => setEditing(r)}><Pencil className="h-4 w-4" /></button>
                               <button title="Assign" className="p-1.5 rounded-md hover:bg-muted" onClick={() => setAssigning(r)}><UserCheck className="h-4 w-4" /></button>
                               <button title={isFinalStatus(r.review_status) ? "Already final" : "Review"} disabled={isFinalStatus(r.review_status)} className="p-1.5 rounded-md hover:bg-muted disabled:opacity-40" onClick={() => setReviewing(r)}><ClipboardCheck className="h-4 w-4" /></button>
                             </div>
@@ -167,10 +184,11 @@ function ApplicationsPage() {
           </>
         )}
 
-      {adding && collegeId && <CreateApplicationModal collegeId={Number(collegeId)} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); list.reload(); }} />}
-      {detail && !assigning && !reviewing && (
-        <DetailModal record={detail} users={users.data} onClose={() => setDetail(null)} onChanged={() => refresh()}
-          onAssign={() => setAssigning(detail)} onReview={() => setReviewing(detail)} />
+      {adding && collegeId && <ApplicationFormModal collegeId={Number(collegeId)} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); list.reload(); }} />}
+      {editing && <ApplicationFormModal collegeId={editing.college_id} record={editing} appLabel={[appText(names, editing.application_id), names.apps.get(editing.application_id)?.course].filter(Boolean).join(" · ")} onClose={() => setEditing(null)} onSaved={() => { const id = editing.id; setEditing(null); refresh(id); }} />}
+      {detail && !assigning && !reviewing && !editing && (
+        <DetailModal record={detail} users={users.data} names={names} onClose={() => setDetail(null)} onChanged={() => refresh()}
+          onAssign={() => setAssigning(detail)} onReview={() => setReviewing(detail)} onEdit={() => setEditing(detail)} />
       )}
       {assigning && <AssignModal record={assigning} users={users.data} onClose={() => setAssigning(null)} onSaved={() => { const id = assigning.id; setAssigning(null); refresh(id); }} />}
       {reviewing && <ReviewModal record={reviewing} onClose={() => setReviewing(null)} onSaved={() => { const id = reviewing.id; setReviewing(null); refresh(id); }} />}

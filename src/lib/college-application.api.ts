@@ -3,10 +3,13 @@
 //   POST   /college/applications                           add a student application to a college review queue
 //   GET    /college/applications                           list (college_id required, filters + skip/limit)
 //   GET    /college/applications/{id}                      one record
+//   PUT    /college/applications/{id}                      edit (full CollegeApplicationCreate body)
 //   PATCH  /college/applications/{id}/assign               assign to staff
 //   PATCH  /college/applications/{id}/review               review / approve / reject / request info / withdraw
 //   PATCH  /college/applications/{id}/priority             change priority
 //   GET    /college/applications/{id}/activities           activity timeline
+// Form dropdowns (same router, prefix /college/dropdowns):
+//   GET /dropdowns/colleges · /programs · /campuses · /academic-sessions · /student-applications  (all but colleges need ?college_id=)
 import { apiFetch } from "@/lib/api";
 
 const BASE = "/api/v1/college/applications";
@@ -94,6 +97,23 @@ export type ApplicationReview = {
   information_requested?: string;
 };
 
+/** Row of every /college/dropdowns/* endpoint except student-applications. */
+export type DropdownOption = { id: number; label: string; college_id?: number };
+
+/** Row of GET /college/dropdowns/student-applications (applications not yet added to this college). */
+export type StudentApplicationOption = {
+  id: number;                 // same as application_id
+  application_id: number;
+  application_number: string;
+  student_profile_id: number;
+  student_number?: string | null;
+  student_name: string;
+  course?: string | null;
+  branch?: string | null;
+  status?: string | null;
+  label: string;              // "<application_number> - <student name>"
+};
+
 export type ApplicationListFilter = {
   college_id: number;                       // required by the backend
   review_status?: string;
@@ -110,10 +130,25 @@ export type ApplicationListFilter = {
   limit?: number;
 };
 
+const DD = "/api/v1/college/dropdowns";
+const dd = <T,>(path: string, params: Record<string, unknown> = {}) => apiFetch<T>(`${DD}${path}${qs(params)}`);
+
+/** Options for the "Add / edit application" form. Programs are only those that are active and open for applications. */
+export const applicationDropdowns = {
+  colleges: () => dd<DropdownOption[]>("/colleges"),
+  programs: (college_id: number) => dd<DropdownOption[]>("/programs", { college_id }),
+  campuses: (college_id: number) => dd<DropdownOption[]>("/campuses", { college_id }),
+  sessions: (college_id: number) => dd<DropdownOption[]>("/academic-sessions", { college_id }),
+  studentApplications: (college_id: number, p: { search?: string; skip?: number; limit?: number } = {}) =>
+    dd<StudentApplicationOption[]>("/student-applications", { college_id, ...p }),
+};
+
 export const collegeApplicationApi = {
   list: (f: ApplicationListFilter) => send<CollegeApplication[]>("GET", qs(f)),
   get: (id: number) => send<CollegeApplication>("GET", `/${id}`),
   create: (b: ApplicationCreate) => send<CollegeApplication>("POST", "", b),
+  /** PUT replaces the editable fields, so always send the whole form (college_id, application_id, program/campus/session, source, priority). */
+  update: (id: number, b: ApplicationCreate) => send<CollegeApplication>("PUT", `/${id}`, b),
   assign: (id: number, assigned_to: number, remarks?: string) =>
     send<CollegeApplication>("PATCH", `/${id}/assign`, { assigned_to, ...(remarks ? { remarks } : {}) }),
   review: (id: number, b: ApplicationReview) => send<CollegeApplication>("PATCH", `/${id}/review`, b),

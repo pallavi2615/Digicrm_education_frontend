@@ -5,13 +5,19 @@ import { toast } from "sonner";
 import { Modal, Field, Pill, ErrorBox, Loading, inputCls, btnPrimary, btnGhost } from "@/components/fintech/ui";
 import { useLoad } from "@/components/student/ui";
 import {
-  collegeApplicationApi as api, APPLICATION_PRIORITIES, APPLICATION_SOURCES, REVIEW_ACTIONS, isFinalStatus,
+  collegeApplicationApi as api, applicationDropdowns, APPLICATION_PRIORITIES, APPLICATION_SOURCES, REVIEW_ACTIONS, isFinalStatus,
   type ApplicationActivity, type ApplicationPriority, type ApplicationSource, type CollegeApplication, type ReviewAction,
 } from "@/lib/college-application.api";
 import type { StaffUser } from "@/lib/college.api";
+import { appText, emptyNames, fmtDate, label, nameOf, userName, type Names } from "@/components/college/application-utils";
+import { DocumentPanel } from "@/components/college/document-panel";
+import { IdPicker, StudentApplicationPicker } from "@/components/college/id-picker";
+import type { Option } from "@/lib/college-lookups";
+
+// re-exported so existing imports keep working
+export { fmtDate, label, userName };
 
 // ───────── shared helpers ─────────
-export const label = (s?: string | null) => (s ? s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) : "—");
 
 const STATUS_TONE: Record<string, string> = {
   submitted: "bg-slate-500/15 text-slate-600",
@@ -31,54 +37,70 @@ const PRIORITY_TONE: Record<string, string> = {
 export const StatusPill = ({ status }: { status: string }) => <Pill tone={STATUS_TONE[status] ?? STATUS_TONE.submitted}>{label(status)}</Pill>;
 export const PriorityPill = ({ priority }: { priority: string }) => <Pill tone={PRIORITY_TONE[priority] ?? PRIORITY_TONE.normal}>{label(priority)}</Pill>;
 
-export const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
-export const userName = (users: StaffUser[], id?: number | null) => {
-  if (!id) return "—";
-  const u = users.find((x) => x.id === id);
-  return u ? u.full_name || u.email : `User #${id}`;
-};
-
 const posInt = (v: string) => (v.trim() === "" ? undefined : Number(v));
-const isPosInt = (v: string) => v.trim() === "" || (Number.isInteger(Number(v)) && Number(v) > 0);
 
-// ───────── add application to a college ─────────
-export function CreateApplicationModal({ collegeId, onClose, onSaved }: { collegeId: number; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ application_id: "", program_id: "", campus_id: "", academic_session_id: "", source: "direct" as ApplicationSource, priority: "normal" as ApplicationPriority });
+// ───────── add / edit application ─────────
+// Create: POST /college/applications.  Edit: PUT /college/applications/{id} (needs the whole form again).
+export function ApplicationFormModal({ collegeId, record, appLabel, onClose, onSaved }: {
+  collegeId: number; record?: CollegeApplication | null; appLabel?: string; onClose: () => void; onSaved: () => void;
+}) {
+  const isEdit = !!record;
+  const [f, setF] = useState({
+    application_id: record ? String(record.application_id) : "",
+    program_id: record?.program_id ? String(record.program_id) : "",
+    campus_id: record?.campus_id ? String(record.campus_id) : "",
+    academic_session_id: record?.academic_session_id ? String(record.academic_session_id) : "",
+    source: (record?.source ?? "direct") as ApplicationSource,
+    priority: (record?.priority ?? "normal") as ApplicationPriority,
+  });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<any>) => setF((p) => ({ ...p, [k]: e.target.value }));
+  const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
+
+  // GET /college/dropdowns/{programs,campuses,academic-sessions}?college_id=
+  const toOptions = (rows: { id: number; label: string }[]): Option[] => rows.map((r) => ({ id: r.id, label: r.label }));
+  const programs = useLoad(() => applicationDropdowns.programs(collegeId).then(toOptions), [] as Option[], [collegeId]);
+  const campuses = useLoad(() => applicationDropdowns.campuses(collegeId).then(toOptions), [] as Option[], [collegeId]);
+  const sessions = useLoad(() => applicationDropdowns.sessions(collegeId).then(toOptions), [] as Option[], [collegeId]);
 
   async function save() {
     setErr("");
-    if (!f.application_id.trim() || !isPosInt(f.application_id)) return setErr("Enter a valid student application ID");
-    for (const [name, v] of [["Program ID", f.program_id], ["Campus ID", f.campus_id], ["Session ID", f.academic_session_id]] as const) if (!isPosInt(v)) return setErr(`${name} must be a positive number`);
+    if (!f.application_id) return setErr("Select the student application");
     setBusy(true);
     try {
-      await api.create({
+      const body = {
         college_id: collegeId, application_id: Number(f.application_id),
         program_id: posInt(f.program_id), campus_id: posInt(f.campus_id), academic_session_id: posInt(f.academic_session_id),
         source: f.source, priority: f.priority,
-      });
-      toast.success("Application added to the review queue");
+      };
+      if (record) await api.update(record.id, body); else await api.create(body);
+      toast.success(isEdit ? "Application updated" : "Application added to the review queue");
       onSaved();
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
 
   return (
-    <Modal open onClose={onClose} title="Add application"
-      footer={<><button className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} disabled={busy} onClick={save}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Add to queue</button></>}>
+    <Modal open onClose={onClose} title={isEdit ? `Edit application #${record!.id}` : "Add application"} width="max-w-xl"
+      footer={<><button className={btnGhost} onClick={onClose}>Cancel</button><button className={btnPrimary} disabled={busy} onClick={save}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{isEdit ? "Save changes" : "Add to queue"}</button></>}>
       {err && <ErrorBox message={err} />}
-      <Field label="Student application ID *"><input className={inputCls} inputMode="numeric" value={f.application_id} onChange={set("application_id")} placeholder="e.g. 128" /></Field>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Program ID"><input className={inputCls} inputMode="numeric" value={f.program_id} onChange={set("program_id")} /></Field>
-        <Field label="Campus ID"><input className={inputCls} inputMode="numeric" value={f.campus_id} onChange={set("campus_id")} /></Field>
-        <Field label="Session ID"><input className={inputCls} inputMode="numeric" value={f.academic_session_id} onChange={set("academic_session_id")} /></Field>
-      </div>
+      {isEdit ? (
+        <Field label="Student application"><div className="h-9 flex items-center rounded-lg border bg-muted/40 px-3 text-sm">{appLabel || `Application #${record!.application_id}`}</div></Field>
+      ) : (
+        <StudentApplicationPicker collegeId={collegeId} value={f.application_id} onChange={set("application_id")} />
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Source"><select className={inputCls} value={f.source} onChange={set("source")}>{APPLICATION_SOURCES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></Field>
-        <Field label="Priority"><select className={inputCls} value={f.priority} onChange={set("priority")}>{APPLICATION_PRIORITIES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></Field>
+        <IdPicker label="Program" value={f.program_id} onChange={set("program_id")} options={programs.data} loading={programs.loading} emptyHint="No program is open for applications" />
+        <IdPicker label="Campus" value={f.campus_id} onChange={set("campus_id")} options={campuses.data} loading={campuses.loading} emptyHint="No active campus" />
       </div>
-      <p className="text-xs text-muted-foreground">Program, campus and session must belong to this college. The program must be active and visible for applications.</p>
+      <IdPicker label="Academic session" value={f.academic_session_id} onChange={set("academic_session_id")} options={sessions.data} loading={sessions.loading} emptyHint="No academic session yet" />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Source"><select className={inputCls} value={f.source} onChange={(e) => set("source")(e.target.value)}>{APPLICATION_SOURCES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></Field>
+        <Field label="Priority"><select className={inputCls} value={f.priority} onChange={(e) => set("priority")(e.target.value)}>{APPLICATION_PRIORITIES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></Field>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Program, campus and session are optional but must belong to this college. Only programs that are active and open for applications, and active campuses, are listed.
+        {isEdit && " Clearing a field removes it from the application."}
+      </p>
     </Modal>
   );
 }
@@ -159,8 +181,8 @@ const Row = ({ k, children }: { k: string; children: ReactNode }) => (
   <div><p className="text-xs text-muted-foreground">{k}</p><div className="text-sm mt-0.5 break-words">{children || <span className="text-muted-foreground">—</span>}</div></div>
 );
 
-export function DetailModal({ record, users, onClose, onChanged, onAssign, onReview }: {
-  record: CollegeApplication; users: StaffUser[]; onClose: () => void; onChanged: () => void; onAssign: () => void; onReview: () => void;
+export function DetailModal({ record, users, names = emptyNames(), onClose, onChanged, onAssign, onReview, onEdit }: {
+  record: CollegeApplication; users: StaffUser[]; names?: Names; onClose: () => void; onChanged: () => void; onAssign: () => void; onReview: () => void; onEdit?: () => void;
 }) {
   const acts = useLoad(() => api.activities(record.id), [] as ApplicationActivity[], [record.id, record.updated_at]);
   const [busy, setBusy] = useState(false);
@@ -175,15 +197,16 @@ export function DetailModal({ record, users, onClose, onChanged, onAssign, onRev
   return (
     <Modal open onClose={onClose} width="max-w-2xl" title={`Application #${record.id}`}
       footer={<>
+        {onEdit && <button className={btnGhost} onClick={onEdit}>Edit</button>}
         <button className={btnGhost} onClick={onAssign}>Assign</button>
         <button className={btnPrimary} disabled={final} onClick={onReview} title={final ? "Already in a final state" : undefined}>Review</button>
       </>}>
       <div className="flex flex-wrap items-center gap-2"><StatusPill status={record.review_status} /><PriorityPill priority={record.priority} /><Pill tone="bg-slate-500/15 text-slate-600">{label(record.source)}</Pill></div>
       <div className="grid gap-4 sm:grid-cols-3">
-        <Row k="Student application ID">{record.application_id}</Row>
-        <Row k="Program ID">{record.program_id}</Row>
-        <Row k="Campus ID">{record.campus_id}</Row>
-        <Row k="Session ID">{record.academic_session_id}</Row>
+        <Row k="Student application">{appText(names, record.application_id)}{names.apps.get(record.application_id)?.course ? <span className="block text-xs text-muted-foreground">{names.apps.get(record.application_id)!.course}</span> : null}</Row>
+        <Row k="Program">{nameOf(names.programs, record.program_id)}</Row>
+        <Row k="Campus">{nameOf(names.campuses, record.campus_id)}</Row>
+        <Row k="Academic session">{nameOf(names.sessions, record.academic_session_id)}</Row>
         <Row k="Assigned to">{record.assigned_to ? userName(users, record.assigned_to) : null}</Row>
         <Row k="Assigned at">{record.assigned_at ? fmtDate(record.assigned_at) : null}</Row>
         <Row k="Created">{fmtDate(record.created_at)}</Row>
@@ -199,6 +222,8 @@ export function DetailModal({ record, users, onClose, onChanged, onAssign, onRev
           {APPLICATION_PRIORITIES.map((p) => <option key={p} value={p}>{label(p)}</option>)}
         </select>
       </Field>
+
+      <DocumentPanel application={record} users={users} />
 
       <div>
         <p className="text-sm font-semibold mb-2">Activity</p>

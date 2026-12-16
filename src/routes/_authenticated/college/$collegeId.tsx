@@ -1,7 +1,7 @@
 // College profile — GET/PUT /college/profile/{id}, PATCH /status
 import { useState } from "react";
 import { defineRoute, Link } from "@/lib/router-compat";
-import { ArrowLeft, Globe, EyeOff, Power, Users, Loader2, Pencil, Eye, School, GraduationCap, CalendarRange } from "lucide-react";
+import { ArrowLeft, Globe, EyeOff, Power, Users, Loader2, Pencil, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, Pill, Loading, ErrorBox, btnGhost } from "@/components/fintech/ui";
 import { useLoad } from "@/components/student/ui";
@@ -27,7 +27,9 @@ function CollegeProfilePage() {
   const { collegeId } = Route.useParams();
   const id = Number(collegeId);
   const { isAdmin } = useAuth();
-  const { data: college, loading, error, reload } = useLoad(() => collegeApi.get(id), null as College | null, [id]);
+  // Only a numeric id is a real college. Anything else (e.g. a module URL that has no page yet) must not hit the API.
+  const validId = /^\d+$/.test(String(collegeId));
+  const { data: college, loading, error, reload } = useLoad(() => (validId ? collegeApi.get(id) : Promise.resolve(null as College | null)), null as College | null, [id, validId]);
   const [busy, setBusy] = useState(false);
   const [staff, setStaff] = useState(false);
   // /college/3?edit=1 opens straight in edit mode
@@ -39,6 +41,12 @@ function CollegeProfilePage() {
     catch (e: any) { toast.error(e.message); } finally { setBusy(false); }
   }
 
+  if (!validId) return (
+    <div className="p-6 space-y-3">
+      <ErrorBox message="This page does not exist yet. Check the module URL in Settings → Modules." />
+      <Link to="/college/all-colleges" className={btnGhost}>Back to colleges</Link>
+    </div>
+  );
   if (loading && !college) return <div className="p-6"><Loading /></div>;
   if (error || !college) return <div className="p-6 space-y-3"><ErrorBox message={error || "College not found"} /><Link to="/college/all-colleges" className={btnGhost}>Back to colleges</Link></div>;
 
@@ -60,9 +68,6 @@ function CollegeProfilePage() {
             <Power className="h-4 w-4" />{college.is_active ? "Deactivate" : "Activate"}
           </button>
           <button className={btnGhost} onClick={() => setEditing((v) => !v)}>{editing ? <><Eye className="h-4 w-4" />View details</> : <><Pencil className="h-4 w-4" />Edit profile</>}</button>
-          <Link to={`/college/campuses?college_id=${college.id}`} className={btnGhost}><School className="h-4 w-4" />Campuses</Link>
-          <Link to={`/college/programs?college_id=${college.id}`} className={btnGhost}><GraduationCap className="h-4 w-4" />Programs</Link>
-          <Link to={`/college/academic-sessions?college_id=${college.id}`} className={btnGhost}><CalendarRange className="h-4 w-4" />Sessions & intakes</Link>
           {isAdmin && <button className={btnGhost} onClick={() => setStaff(true)}><Users className="h-4 w-4" />Staff access</button>}
         </>}
       />
