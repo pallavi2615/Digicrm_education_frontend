@@ -1,6 +1,6 @@
 // Document & Eligibility Verification — /college/document-and-eligibility-verification
 // Pick a college, pick an application, then verify its documents.
-// Backend: /college/applications (list) + /college/applications/{id}/documents* (see lib/college-application-document.api.ts)
+// Backend: /college/applications (list) + /college/applications/{id}/documents (read-only review; upload happens in Student Management, see lib/college-application-document.api.ts)
 import { useEffect, useState } from "react";
 import { defineRoute, Link } from "@/lib/router-compat";
 import { Building2, ShieldCheck, Search, ChevronLeft, ChevronRight } from "lucide-react";
@@ -77,7 +77,7 @@ function VerificationPage() {
         <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><ShieldCheck className="h-5 w-5" /></div>
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold" style={{ fontFamily: "var(--font-display)" }}>Document &amp; Eligibility Verification</h1>
-          <p className="text-sm text-muted-foreground">Check submitted documents — approve, reject or ask for a re-upload</p>
+          <p className="text-sm text-muted-foreground">Review documents uploaded in Student Management — approve, reject or ask for a re-upload</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {isSuperAdmin && (

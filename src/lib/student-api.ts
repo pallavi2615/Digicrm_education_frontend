@@ -10,7 +10,7 @@ export type StudentStage = "lead" | "counselling" | "applied" | "enrolled" | "dr
 export type AppStatus = "submitted" | "docs_pending" | "under_review" | "offer_sent" | "accepted" | "rejected";
 export type SessionMode = "In person" | "Phone" | "Video";
 export type SessionStatus = "scheduled" | "completed" | "no_show" | "cancelled";
-export type DocStatus = "PENDING" | "UPLOADED" | "VERIFIED" | "REJECTED";
+export type DocStatus = "PENDING" | "UPLOADED" | "VERIFIED" | "REJECTED" | "REUPLOAD_REQUIRED";
 export type FeeStatus = "pending" | "partial" | "cleared";
 export type PayMode = "cash" | "upi" | "card" | "bank" | "cheque";
 export type FollowupType = "call" | "whatsapp" | "email" | "meeting";
@@ -106,7 +106,8 @@ export type Exam = { name: string; year?: number | null; roll_number?: string | 
 
 export type Doc = {
   id: number; application_id: number; document_type: string; file_name: string | null; file_url: string | null;
-  status: DocStatus; rejection_reason: string | null; uploaded_at: string | null; verified_at: string | null;
+  status: DocStatus; rejection_reason: string | null; remarks?: string | null; uploaded_by?: number | null; uploaded_at: string | null;
+  verified_by?: number | null; verified_at: string | null;
 };
 export type ApplicationDetail = Application & { documents: Doc[]; enrollment: Enrollment | null };
 
@@ -291,7 +292,8 @@ export const studentApi = {
     apiFetch<{ id: number; status: AppStatus; rejection_reason: string | null }>(`${BASE}/applications/${id}/status`, json({ status, rejection_reason }, "PATCH")),
   listDocuments: (id: number) => apiFetch<{ documents: Doc[]; docs_uploaded: number; docs_total: number }>(`${BASE}/applications/${id}/documents`),
   uploadDocument: (id: number, p: { document_type: string; file_url: string; file_name?: string | null }) => apiFetch(`${BASE}/applications/${id}/documents`, json(p)),
-  verifyDocument: (docId: number, status: "VERIFIED" | "REJECTED", rejection_reason?: string) => apiFetch(`${BASE}/documents/${docId}/verify`, json({ status, rejection_reason }, "PATCH")),
+  /** rejection_reason (remarks) is required for REJECTED and REUPLOAD_REQUIRED */
+  verifyDocument: (docId: number, status: "VERIFIED" | "REJECTED" | "REUPLOAD_REQUIRED", rejection_reason?: string) => apiFetch(`${BASE}/documents/${docId}/verify`, json({ status, rejection_reason }, "PATCH")),
   deleteDocument: (docId: number) => apiFetch(`${BASE}/documents/${docId}`, { method: "DELETE" }),
   enroll: (applicationId: number, p: { batch?: string | null; branch?: string | null; joining_date?: string | null; fee_total?: number | null } = {}) =>
     apiFetch<{ message: string; enrollment: Enrollment; student: Student }>(`${BASE}/applications/${applicationId}/enroll`, json(p)),

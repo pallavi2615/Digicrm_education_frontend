@@ -6,7 +6,7 @@
 // The dialog tells the agent what to do next ("Next step" box), highlights the recommended button and lets them
 // upload a real file (the file goes to DOC_UPLOAD_ENDPOINT, the returned URL is then saved on the application).
 import { useState } from "react";
-import { FileText, Check, GraduationCap, Trash2, Plus, Upload, Link2, ExternalLink } from "lucide-react";
+import { FileText, GraduationCap, Trash2, Plus, Upload, Link2, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { Modal, Field, Loading, Empty, ErrorBox, Notice, PromptModal, inputCls, btnPrimary, btnGhost } from "@/components/fintech/ui";
 import { AppStatusBadge, DocStatusBadge, useLoad } from "@/components/student/ui";
@@ -44,7 +44,7 @@ export function nextStepHint(a: { status: AppStatus; docs_uploaded: number; docs
   switch (a.status) {
     case "submitted":
     case "docs_pending": return missing ? `Collect ${missing} more document${missing > 1 ? "s" : ""}` : "All documents in. Start the review";
-    case "under_review": return "Verify each document, then send the offer";
+    case "under_review": return "Waiting for college verification, then send the offer";
     case "offer_sent": return "Waiting for the student’s reply";
     case "accepted": return "Enroll the student (batch and fee)";
     case "rejected": return "Closed. Reopen if the student comes back";
@@ -67,7 +67,6 @@ export function ApplicationDialog({ applicationId, studentName, onClose, onChang
 }) {
   const { data: a, loading, error, reload } = useLoad(() => studentApi.getApplication(applicationId), null as Awaited<ReturnType<typeof studentApi.getApplication>> | null);
   const [rejectApp, setRejectApp] = useState(false);
-  const [rejectDoc, setRejectDoc] = useState<Doc | null>(null);
   const [upload, setUpload] = useState<{ type: string; fixed: boolean } | null>(null);
   const [upMode, setUpMode] = useState<"file" | "link">("file");
   const [file, setFile] = useState<File | null>(null);
@@ -101,7 +100,7 @@ export function ApplicationDialog({ applicationId, studentName, onClose, onChang
     a.status === "rejected" ? { tone: "warn", text: "This application is rejected. Click “Reopen” if the student wants to continue." }
     : a.status === "accepted" ? (a.enrollment ? { tone: "success", text: `Done. The student is enrolled (${a.enrollment.enrollment_number}).` } : { tone: "info", text: "The student accepted the offer. Click “Enroll student” to give them a batch and start fee collection." })
     : a.status === "offer_sent" ? { tone: "info", text: "Offer sent. When the student agrees click “Mark accepted”. If they want to change something click “Withdraw offer”." }
-    : a.status === "under_review" ? { tone: "info", text: unverified > 0 ? `Open each uploaded document and click “Verify” (${unverified} left). “Send offer” unlocks when all are verified.` : "All documents are verified. Click “Send offer”." }
+    : a.status === "under_review" ? { tone: "info", text: unverified > 0 ? `${unverified} document${unverified > 1 ? "s" : ""} waiting for college verification. “Send offer” unlocks when all are verified.` : "All documents are verified. Click “Send offer”." }
     : { tone: "info", text: missing > 0 ? `Upload the ${missing} missing document${missing > 1 ? "s" : ""} below (use “Upload file”). Then click “Start review”.` : "All documents are uploaded. Click “Start review”." };
 
   async function saveUpload() {
@@ -151,7 +150,7 @@ export function ApplicationDialog({ applicationId, studentName, onClose, onChang
               const cls = to === recommended ? btnPrimary : btnGhost + (to === "rejected" ? " !text-red-600" : "");
               return (
                 <button key={to} disabled={busy || blocked} className={cls} onClick={() => move(to)}
-                  title={blocked ? `Verify all documents first (${unverified} left)` : undefined}>{moveLabel(a.status, to)}</button>
+                  title={blocked ? `College must verify all documents first (${unverified} left)` : undefined}>{moveLabel(a.status, to)}</button>
               );
             })}
           </div>
@@ -175,17 +174,14 @@ export function ApplicationDialog({ applicationId, studentName, onClose, onChang
                       {d.file_url
                         ? <a href={fileHref(d.file_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">{d.file_name || "View file"}<ExternalLink className="h-3 w-3" /></a>
                         : "Not uploaded yet"}
-                      {d.rejection_reason && <span className="text-red-600"> — {d.rejection_reason}</span>}
+                      {(d.rejection_reason || d.remarks) && <span className="text-red-600"> — {d.rejection_reason || d.remarks}</span>}
                     </p>
                   </div>
                 </div>
                 {!locked && (
                   <div className="flex gap-1.5 shrink-0">
-                    {(!d.file_url || d.status === "REJECTED") && <button className={btnPrimary + " !h-8 !px-3 text-xs"} onClick={() => openUpload(d.document_type, true)}><Upload className="h-3.5 w-3.5" /> {d.status === "REJECTED" ? "Upload again" : "Upload file"}</button>}
-                    {d.file_url && d.status === "UPLOADED" && <>
-                      <button className={btnGhost + " !h-8 text-emerald-600"} disabled={busy} onClick={() => run(() => studentApi.verifyDocument(d.id, "VERIFIED"), "Document verified", both)} title="The document is correct"><Check className="h-3.5 w-3.5" /> Verify</button>
-                      <button className={btnGhost + " !h-8 !text-red-600"} onClick={() => setRejectDoc(d)} title="The document is wrong or unclear: ask the student to upload again">Reject</button>
-                    </>}
+                    {(!d.file_url || d.status === "REJECTED" || d.status === "REUPLOAD_REQUIRED") && <button className={btnPrimary + " !h-8 !px-3 text-xs"} onClick={() => openUpload(d.document_type, true)}><Upload className="h-3.5 w-3.5" /> {d.status === "REJECTED" || d.status === "REUPLOAD_REQUIRED" ? "Upload again" : "Upload file"}</button>}
+                    
                     <button className={btnGhost + " !h-8"} title="Delete document" aria-label="Delete document" disabled={busy}
                       onClick={() => { if (window.confirm(`Delete “${d.document_type}”?`)) run(() => studentApi.deleteDocument(d.id), "Document deleted", both); }}><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
@@ -198,9 +194,6 @@ export function ApplicationDialog({ applicationId, studentName, onClose, onChang
 
       <PromptModal open={rejectApp} title="Reject application" label="Rejection reason" minLength={3} submitLabel="Reject" onClose={() => setRejectApp(false)}
         onSubmit={async (r) => { await studentApi.setApplicationStatus(a.id, "rejected", r); toast.success("Application rejected"); setRejectApp(false); both(); }} />
-      <PromptModal open={!!rejectDoc} title="Reject document" label="Reason (the student will see what to fix)" minLength={3} submitLabel="Reject" hint="The application moves back to “Docs pending” so the student can upload this document again." onClose={() => setRejectDoc(null)}
-        onSubmit={async (r) => { await studentApi.verifyDocument(rejectDoc!.id, "REJECTED", r); toast.success("Document rejected"); setRejectDoc(null); both(); }} />
-
       <Modal open={!!upload} onClose={closeUpload} title={upload?.fixed ? `Upload ${upload.type}` : "Add another document"}
         footer={<><button className={btnGhost} onClick={closeUpload}>Cancel</button>
           <button className={btnPrimary} disabled={saving || !upload?.type.trim() || (upMode === "file" ? !file : !url.trim())} onClick={saveUpload}>{saving ? "Uploading…" : "Upload"}</button></>}>

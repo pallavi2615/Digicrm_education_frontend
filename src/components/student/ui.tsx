@@ -80,6 +80,7 @@ export const SessionStatusBadge = ({ status }: { status: SessionStatus }) => <Pi
 
 const DOC: Record<DocStatus, [string, string]> = {
   PENDING: ["Pending", TONE.gray], UPLOADED: ["Uploaded", TONE.blue], VERIFIED: ["Verified", TONE.green], REJECTED: ["Rejected", TONE.red],
+  REUPLOAD_REQUIRED: ["Re-upload needed", TONE.orange],
 };
 export const DocStatusBadge = ({ status }: { status: DocStatus }) => <Pill tone={DOC[status][1]}>{DOC[status][0]}</Pill>;
 

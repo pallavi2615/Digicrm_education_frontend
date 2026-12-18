@@ -1,13 +1,17 @@
 // src/lib/college-application-document.api.ts
 // "College Document & Eligibility Verification" (router prefix /college, mounted at /api/v1).
-//   POST   /college/applications/{application_id}/documents/upload upload a real file (multipart) -> creates the record
-//   POST   /college/applications/documents                          submit a document record from an existing link (JSON)
-//   GET    /college/applications/{application_id}/documents         list (status, document_type, skip, limit)
-//   GET    /college/applications/documents/{document_id}            one document
-//   PATCH  /college/applications/documents/{document_id}/verify     approve / reject / request re-upload
-//   GET    /college/applications/documents/{document_id}/history    verification history
-//   POST   /college/applications/documents/{document_id}/reupload  replace the file of a rejected / re-upload-required document (multipart) -> back to "pending"
-import { apiFetch, apiUpload } from "@/lib/api";
+//
+// Student Management (sm_application_documents) is the single source of truth.
+// College Verification is REVIEW ONLY: documents are uploaded / re-uploaded in Student Management
+// (see lib/student-api.ts -> uploadDocument) and the college only reads and verifies them.
+//
+//   GET    /college/applications/{college_application_id}/documents   list (status, document_type, skip, limit<=500). Only uploaded files are returned.
+//   GET    /college/applications/documents/{document_id}              one document
+//   PATCH  /college/applications/documents/{document_id}/verify       approve / reject / request re-upload
+//   GET    /college/applications/documents/{document_id}/history      { document_id, message, history[], current_document }
+//
+// The old upload / create / reupload endpoints now answer 409 and are intentionally NOT exposed here.
+import { apiFetch } from "@/lib/api";
 
 const BASE = "/api/v1/college/applications";
 
@@ -21,83 +25,60 @@ const send = <T,>(method: string, path: string, body?: unknown) =>
   apiFetch<T>(`${BASE}${path}`, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 
 // ── enums ──
+/** College-side status. Mapped from Student Management: PENDING/UPLOADED→pending, VERIFIED→approved, REJECTED→rejected, REUPLOAD_REQUIRED→reupload_required. */
 export const DOC_STATUSES = ["pending", "approved", "rejected", "reupload_required"] as const;
 /** Values accepted by PATCH /verify. */
 export const VERIFY_ACTIONS = ["approved", "rejected", "reupload_required"] as const;
-/** approved / rejected cannot be verified again (backend 400). A rejected / reupload_required document goes back to "pending" after a re-upload and can then be verified again. */
-export const FINAL_DOC_STATUSES = ["approved", "rejected"] as const;
 
 export type DocStatus = (typeof DOC_STATUSES)[number];
 export type VerifyAction = (typeof VERIFY_ACTIONS)[number];
-export const isFinalDoc = (s: string) => (FINAL_DOC_STATUSES as readonly string[]).includes(s);
-/** Only rejected / reupload_required documents can be re-uploaded (backend 400 otherwise). */
-export const REUPLOAD_STATUSES = ["rejected", "reupload_required"] as const;
-export const canReupload = (s: string) => (REUPLOAD_STATUSES as readonly string[]).includes(s);
 
-/** Suggested document types (the field also accepts any typed value). */
+/** Verified / rejected / re-upload-requested documents may be reviewed again (the backend does not lock them). */
+export const needsStudentAction = (s: string) => s === "rejected" || s === "reupload_required";
+
+/** Suggested document types for the list filter. */
 export const DOCUMENT_TYPES = [
-  "10th Marksheet", "12th Marksheet", "Graduation Marksheet", "Entrance Exam Scorecard",
-  "Aadhaar Card", "PAN Card", "Passport", "Passport-size Photograph", "Signature",
+  "Passport Photo", "ID Proof (Aadhaar)", "10th Marksheet", "12th Marksheet", "Graduation Marksheet",
+  "Entrance Exam Scorecard", "Aadhaar Card", "PAN Card", "Passport", "Signature",
   "Transfer Certificate", "Migration Certificate", "Character Certificate", "Gap Certificate",
   "Caste Certificate", "Income Certificate", "Domicile Certificate", "Medical Certificate",
 ];
 
-// ── upload rules (mirror validate_file() in the backend) ──
-export const UPLOAD_MAX_MB = 10;
-export const UPLOAD_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png"] as const;
-export const UPLOAD_ACCEPT = UPLOAD_EXTENSIONS.join(",");
-/** Returns an error message, or "" when the file is acceptable. (The server also checks the real file signature.) */
-export function checkUploadFile(f: File): string {
-  const ext = f.name.slice(f.name.lastIndexOf(".")).toLowerCase();
-  if (!(UPLOAD_EXTENSIONS as readonly string[]).includes(ext)) return "Only PDF, JPG, JPEG and PNG files are allowed";
-  if (f.size === 0) return "The selected file is empty";
-  if (f.size > UPLOAD_MAX_MB * 1048576) return `Maximum file size allowed is ${UPLOAD_MAX_MB} MB`;
-  return "";
-}
-/** Uploaded files are stored as "<uuid>.<ext>" (the original name is never kept) — show something readable instead. */
-export const isGeneratedName = (n: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.\w+$/i.test(n);
-export const docDisplayName = (d: { document_name: string; document_type: string }) =>
-  isGeneratedName(d.document_name) ? `${d.document_type}${d.document_name.slice(d.document_name.lastIndexOf("."))}` : d.document_name;
+/** Nicer label than a raw file name / url. */
+export const docDisplayName = (d: { document_name?: string | null; file_name?: string | null; document_type: string }) =>
+  d.file_name || d.document_name || d.document_type;
 
 // ── models ──
-/** CollegeApplicationDocumentOut */
+/** serialize_document() in the backend. */
 export type ApplicationDocument = {
   id: number;
   tenant_id: number;
   college_application_id: number;
+  /** Student Management application id (StudentApplication.id) */
+  application_id: number;
   document_type: string;
   document_name: string;
-  document_url: string;
+  document_url: string | null;
+  file_name: string | null;
+  file_url: string | null;
   document_number?: string | null;
   status: DocStatus | string;
   remarks?: string | null;
+  rejection_reason?: string | null;
   uploaded_by?: number | null;
   verified_by?: number | null;
   verified_at?: string | null;
+  /** upload time */
   created_at?: string | null;
   updated_at?: string | null;
 };
 
-/** CollegeApplicationDocumentActivityOut */
-export type DocumentActivity = {
-  id: number;
-  tenant_id: number;
+/** Verification history is not stored: the backend returns an empty list plus a message. */
+export type DocumentHistory = {
   document_id: number;
-  action: string;
-  old_status?: string | null;
-  new_status?: string | null;
-  remarks?: string | null;
-  performed_by?: number | null;
-  created_at?: string | null;
-};
-
-/** CollegeApplicationDocumentCreate (type/name 2–100/255 chars, url required). */
-export type DocumentCreate = {
-  college_application_id: number;
-  document_type: string;
-  document_name: string;
-  document_url: string;
-  document_number?: string;
+  message: string;
+  history: unknown[];
+  current_document: ApplicationDocument;
 };
 
 /** CollegeApplicationDocumentVerify. Remarks are required for "rejected" and "reupload_required". */
@@ -105,31 +86,11 @@ export type DocumentVerify = { status: VerifyAction; remarks?: string };
 
 export type DocumentListFilter = { status?: string; document_type?: string; skip?: number; limit?: number };
 
-export type DocumentUpload = { document_type: string; file: File; document_number?: string; remarks?: string };
-export type DocumentReupload = { file: File; remarks?: string };
-
 export const collegeDocumentApi = {
-  /** multipart/form-data: document_type (2–100 chars), document_number?, remarks?, file (PDF/JPG/PNG, ≤ 10 MB). */
-  upload: (applicationId: number, b: DocumentUpload) => {
-    const fd = new FormData();
-    fd.append("document_type", b.document_type);
-    if (b.document_number) fd.append("document_number", b.document_number);
-    if (b.remarks) fd.append("remarks", b.remarks);
-    fd.append("file", b.file);
-    return apiUpload<ApplicationDocument>(`${BASE}/${applicationId}/documents/upload`, fd);
-  },
-  /** multipart/form-data: file (PDF/JPG/PNG, ≤ 10 MB), remarks?. Resets the document to "pending" and clears the old verification. */
-  reupload: (documentId: number, b: DocumentReupload) => {
-    const fd = new FormData();
-    fd.append("file", b.file);
-    if (b.remarks) fd.append("remarks", b.remarks);
-    return apiUpload<ApplicationDocument>(`${BASE}/documents/${documentId}/reupload`, fd);
-  },
-  create: (b: DocumentCreate) => send<ApplicationDocument>("POST", "/documents", b),
-  /** Backend caps limit at 100. */
-  list: (applicationId: number, f: DocumentListFilter = {}) =>
-    send<ApplicationDocument[]>("GET", `/${applicationId}/documents${qs({ limit: 100, ...f })}`),
+  /** Backend caps limit at 500. Only documents that already have a file are returned. */
+  list: (collegeApplicationId: number, f: DocumentListFilter = {}) =>
+    send<ApplicationDocument[]>("GET", `/${collegeApplicationId}/documents${qs({ limit: 100, ...f })}`),
   get: (documentId: number) => send<ApplicationDocument>("GET", `/documents/${documentId}`),
   verify: (documentId: number, b: DocumentVerify) => send<ApplicationDocument>("PATCH", `/documents/${documentId}/verify`, b),
-  history: (documentId: number) => send<DocumentActivity[]>("GET", `/documents/${documentId}/history`),
+  history: (documentId: number) => send<DocumentHistory>("GET", `/documents/${documentId}/history`),
 };
